@@ -1,32 +1,32 @@
 [
   {
-    "record_id": "bbbd6eb5-35e4-470e-9085-3cfb7720fd18",
+    "record_id": "f1ae4537-c6f1-4395-8017-6a7adb910cb3",
     "symbol": "BTCUSDT",
-    "signal_time": "2026-12-05 21:50:00",
-    "predicted_label": "up",
-    "entry_price": 43136.02,
-    "target_price": 43500.0,
-    "stop_loss": 42950.0,
-    "expected_time": 3
-  },
-  {
-    "record_id": "68274fbf-ffaa-473d-b80e-5462b3a0ec01",
-    "symbol": "SOLUSDT",
-    "signal_time": "2026-12-05 21:50:00",
-    "predicted_label": "up",
-    "entry_price": 55.54,
-    "target_price": 56.36,
-    "stop_loss": 55.2,
+    "signal_time": "2026-12-06 00:25:00",
+    "predicted_label": "down",
+    "entry_price": 44526.81,
+    "target_price": 44000.0,
+    "stop_loss": 44850.0,
     "expected_time": 4
   },
   {
-    "record_id": "acce427a-c1dd-4ace-904b-8ef5b7e36e3f",
+    "record_id": "748fecd3-2cda-458d-907f-2f5ddc4b797d",
+    "symbol": "SOLUSDT",
+    "signal_time": "2026-12-06 00:25:00",
+    "predicted_label": "up",
+    "entry_price": 56.88,
+    "target_price": 57.5,
+    "stop_loss": 56.45,
+    "expected_time": 3
+  },
+  {
+    "record_id": "fb25858d-5ca7-41c4-a037-27955bba41e7",
     "symbol": "XAUUSD",
     "signal_time": "2026-12-05 04:45:00",
     "predicted_label": "down",
-    "entry_price": 3783.300048828125,
-    "target_price": 3757.738667480469,
-    "stop_loss": 3822.235320580714,
+    "entry_price": 3783.3,
+    "target_price": 3757.74,
+    "stop_loss": 3822.24,
     "expected_time": 5
   }
 ]
