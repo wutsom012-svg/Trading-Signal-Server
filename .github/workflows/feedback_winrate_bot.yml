@@ -22,7 +22,7 @@ jobs:
           python-version: "3.11"
       - name: Install Dependencies
         run: pip install -q -r requirements.txt yfinance python-dotenv pillow
-      - name: Run Feedback Bot #2
+      - name: Run Feedback Bot 2
         env:
           FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
@@ -31,5 +31,5 @@ jobs:
         run: |
           python feedback_bot.py --mode once
           python launcher/check_winrate.py
-      - name: Commit & Push Winrate Results
+      - name: Commit and Push Winrate Results
         run: bash scripts/safe_git_push.sh "chore(feedback): update WIN/LOSS results"
