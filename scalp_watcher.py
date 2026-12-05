@@ -224,7 +224,7 @@ def invoke_scalp(args, symbol: str, active_provider: str, active_model: str) -> 
 def main():
     parser = argparse.ArgumentParser(description="Engine 1: Full-Stack Scalp Watcher")
     parser.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT"])
-    parser.add_argument("--interval", default="5m", choices=["2m", "3m", "5m", "10m", "15m"])
+    parser.add_argument("--interval", default="5m", choices=["5m", "10m", "15m"])
     parser.add_argument("--higher-tf", nargs="+", default=["15m", "1h"])
     parser.add_argument("--provider", default="auto", choices=["auto", "google", "openrouter"])
     parser.add_argument("--api-key", default=None)

@@ -2,8 +2,41 @@ name: Trading Signal Bot
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "เลือกโหมดการทำงาน (both = ทั้งคู่, scan = โหมดสแกนสั้น, news = โหมดข่าวถือหลัก ชม./ข้ามวัน)"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - scan
+          - news
+      scan_interval:
+        description: "ความถี่โหมดสแกน (5m, 10m, 15m)"
+        required: true
+        default: "5m"
+        type: choice
+        options:
+          - 5m
+          - 10m
+          - 15m
+      news_interval:
+        description: "ความถี่โหมดข่าว (1h, 2h, 4h)"
+        required: true
+        default: "1h"
+        type: choice
+        options:
+          - 1h
+          - 2h
+          - 4h
+      force_mytest:
+        description: "บังคับยิงทดสอบทันที 1 รอบ (true/false)"
+        required: true
+        default: false
+        type: boolean
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: write
@@ -21,7 +54,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Dependencies
-        run: pip install -q -r requirements.txt yfinance python-dotenv pillow
+        run: pip install -q -r requirements.txt yfinance python-dotenv pillow six
       - name: Build env from Secrets
         env:
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -47,10 +80,19 @@ jobs:
             echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}"
             echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}"
           } > .env
-      - name: Run Scalp, Gold and News Watchers
+      - name: Run Selected Mode (Scan / News / Both)
+        env:
+          RUN_MODE: ${{ github.event.inputs.mode || 'both' }}
+          SCAN_TF: ${{ github.event.inputs.scan_interval || '5m' }}
+          NEWS_TF: ${{ github.event.inputs.news_interval || '1h' }}
+          FORCE_FLAG: ${{ github.event.inputs.force_mytest == 'true' && '--force' || '' }}
         run: |
-          python scalp_watcher.py -s BTCUSDT SOLUSDT --provider auto --interval 5m --higher-tf 15m 1h --conf 0.55 --cooldown 20 --quant --mode once
-          python hybrid_watcher.py -s XAUUSD --interval 15m --higher-tf 1h 4h --conf 0.58 --gain 0.40 --quant --mode once
-          python news_watcher.py -s BTCUSDT --provider auto --interval 1h --higher-tf 4h 1d --conf 0.62 --gain 1.20 --quant --mode once
+          if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
+            python scalp_watcher.py -s BTCUSDT SOLUSDT --provider auto --interval "$SCAN_TF" --higher-tf 15m 1h --conf 0.55 --cooldown 20 --quant --mode once $FORCE_FLAG
+            python hybrid_watcher.py -s XAUUSD --interval 15m --higher-tf 1h 4h --conf 0.58 --gain 0.40 --quant --mode once $FORCE_FLAG
+          fi
+          if [ "$RUN_MODE" = "news" ] || [ "$RUN_MODE" = "both" ]; then
+            python news_watcher.py -s BTCUSDT --provider auto --interval "$NEWS_TF" --higher-tf 4h 1d --conf 0.62 --gain 1.20 --quant --mode once $FORCE_FLAG
+          fi
       - name: Commit and Push Charts and State
-        run: bash scripts/safe_git_push.sh "chore(bot) - update signal charts & state"
+        run: bash scripts/safe_git_push.sh "chore-bot-update-signal-charts-and-state"

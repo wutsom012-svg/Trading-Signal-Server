@@ -172,7 +172,7 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
 def main():
     parser = argparse.ArgumentParser(description="Engine 2: Full-Stack News & Macro Watcher")
     parser.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT"])
-    parser.add_argument("--interval", default="1h", choices=["30m", "1h", "2h", "4h"])
+    parser.add_argument("--interval", default="1h", choices=["15m", "30m", "1h", "2h", "4h", "1d"])
     parser.add_argument("--higher-tf", nargs="+", default=["4h", "1d"])
     parser.add_argument("--provider", default="auto", choices=["auto", "google", "openrouter"])
     parser.add_argument("--api-key", default=None)

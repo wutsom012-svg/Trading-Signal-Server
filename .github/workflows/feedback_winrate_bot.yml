@@ -3,7 +3,7 @@ name: Feedback Winrate Bot
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: write
@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Dependencies
-        run: pip install -q -r requirements.txt yfinance python-dotenv pillow
+        run: pip install -q -r requirements.txt yfinance python-dotenv pillow six
       - name: Run Feedback Bot 2
         env:
           FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
@@ -32,4 +32,4 @@ jobs:
           python feedback_bot.py --mode once
           python launcher/check_winrate.py
       - name: Commit and Push Winrate Results
-        run: bash scripts/safe_git_push.sh "chore(feedback) - update WIN/LOSS results"
+        run: bash scripts/safe_git_push.sh "chore-feedback-update-WIN-LOSS-results"

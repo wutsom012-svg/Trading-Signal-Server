@@ -133,9 +133,11 @@ Additional external context (use this as supplemental evidence when relevant):
 {web_context}
 
 ------------------------------------
-NEWS & MACRO SWING MODE OVERRIDE:
-- Combine supplied breaking news / macro web context with 1h/4h market structure, Fibonacci levels, and quant signals.
-- Avoid chasing overextended spikes; define clear numeric entry_price, target_price, and stop_loss (never use "-").
+NEWS & MACRO POSITIONING MODE (ถือระยะหลักชั่วโมงถึงข้ามวัน):
+- Evaluate breaking news and USD macro events first to decide whether a trade SHOULD be taken or avoided ("no_trade").
+- If news sentiment is conflicting, priced-in, or lacks catalyst strength, strictly output "no_trade".
+- When entering ("up" or "down"), structure the setup for multi-hour to overnight/multi-day holding (1h/4h/1d structure, wider stop_loss behind major swing, realistic multi-hour target_price).
+- Never use "-" for entry_price, target_price, or stop_loss; always compute concrete numbers.
 - Write the "analysis" field in concise Thai plain text only (NO markdown **, max 2 short lines):
-มั่นใจ: [ผลกระทบข่าวหลัก + โครงสร้างกราฟสั้นๆ 1 บรรทัด]
-ทางแก้หากพลาด: [จุดคัตหนีเมื่อข่าวพลิกหรือกราฟเสียทรงสั้นๆ 1 บรรทัด]
+ข่าว/มุมมอง: [สรุปข่าวสำคัญ + เหตุผลว่าทำไมควรเข้าหรือควรงด และกรอบเวลาถือหลัก ชม./ข้ามวัน]
+ทางแก้หากพลาด: [จุดคัตหนีเมื่อข่าวพลิกหรือหลุดโครงสร้างหลัก]
