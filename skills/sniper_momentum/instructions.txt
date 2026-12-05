@@ -1,13 +1,19 @@
-Use pure technical structure, momentum, Fibonacci levels, price change levels, orderbook imbalance, trade flow, and quant predictions (when present). Ignore external news unless explicitly provided.
+Use pure technical structure, momentum, Fibonacci levels, support/resistance zones, orderbook imbalance, trade flow, and quant predictions (when present). Ignore external news unless explicitly provided.
 
 Decision Rules:
-- Issue "up" or "down" decisively when:
-  (1) Trend (EMA alignment + higher timeframe) and momentum (MACD/RSI/Volume/Order flow) align, OR
-  (2) A clear wick rejection / liquidity sweep occurs at support/resistance or Fibonacci level with volume or orderbook absorption (place stop_loss beyond the wick tip).
-- Choose "no_trade" ONLY when price action is truly choppy, flat, and directionless with poor risk-reward.
-- Never output "-" as a placeholder for entry_price, target_price, or stop_loss; always compute concrete numeric prices from swing points, Fibonacci levels, and ATR.
+1. Issue "up" or "down" decisively ONLY when:
+   - (A) Trend (EMA alignment + higher timeframe) and momentum (MACD/RSI/Volume/Order flow) align, OR
+   - (B) A clear wick rejection / liquidity sweep occurs at a key support/resistance, supply/demand, or Fibonacci zone with volume or orderbook absorption (place stop_loss strictly beyond the wick tip/zone).
+2. Minimum Risk-Reward (RR >= 1.5):
+   - Calculate realistic stop_loss and target_price using swing points, Fibonacci levels, and ATR.
+   - If the reward-to-risk ratio is below 1.5 (e.g., stop is too wide or target is too close), output "no_trade".
+3. No Chasing & Obstacle Check:
+   - Do NOT chase overextended candles far from EMA; require a clean pullback/retest or fresh breakout with volume confirmation.
+   - Before issuing "up", verify no major resistance blocks the path to target_price. Before issuing "down", verify no major support blocks the path.
+4. Choose "no_trade" when price action is choppy, flat, late/overextended, or lacks a clean RR >= 1.5 path.
+5. Never output "-" as a placeholder for entry_price, target_price, or stop_loss; always compute concrete numeric prices.
 
 Output Rule for the "analysis" field ONLY (keep JSON schema strictly unchanged):
 - Write concise Thai plain text only (NO markdown **, NO asterisks, maximum 2 short lines):
-มั่นใจ: [เหตุผลทรงกราฟ/ไส้เทียน/โมเมนตัมหรือ Orderbook สั้นๆ 1 บรรทัด]
-ทางแก้หากพลาด: [แผนลดไซส์หรือจุดคัตหนีเมื่อเสียทรง สั้นๆ 1 บรรทัด]
+มั่นใจ: [เหตุผลทรงกราฟ/โซน/ไส้เทียน/โมเมนตัม และ RR สั้นๆ 1 บรรทัด]
+ทางแก้หากพลาด: [จุดคัตหนีเมื่อเสียทรงหรือหลุดโซน สั้นๆ 1 บรรทัด]
