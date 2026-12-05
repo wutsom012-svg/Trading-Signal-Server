@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+COMMIT_MSG="${1:-chore(bot): sync charts and state}"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+[ -d "charts" ] && git add charts/ || true
+for target in cache/scalp_state.json cache/seen_news_ids.json cache/pending_live_signals.json .key_rotation_step; do
+  [ -e "$target" ] && git add -f "$target" || true
+done
+
+git reset -q HEAD -- .env 2>/dev/null || true
+
+if git diff --cached --quiet; then
+  echo "ℹ️ ไม่มีการเปลี่ยนแปลงใหม่ ข้ามการ commit/push"
+  exit 0
+fi
+
+git commit -m "$COMMIT_MSG"
+
+for attempt in 1 2 3; do
+  if git pull --rebase --autostash origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+    echo "✅ Push กลับเข้า $BRANCH สำเร็จ (รอบที่ $attempt)"
+    exit 0
+  fi
+  echo "⚠️ Push ชนกัน รอ 5 วินาทีแล้วลองใหม่ ($attempt/3)..."
+  sleep 5
+done
+
+echo "❌ Push ไม่สำเร็จหลังลองครบ 3 รอบ"
+exit 1

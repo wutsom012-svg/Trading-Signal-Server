@@ -1,0 +1,35 @@
+name: Feedback Winrate Bot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trading-bot-repo-sync
+  cancel-in-progress: false
+
+jobs:
+  check-winrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Dependencies
+        run: pip install -q -r requirements.txt yfinance python-dotenv pillow
+      - name: Run Feedback Bot #2
+        env:
+          FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
+          FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python feedback_bot.py --mode once
+          python launcher/check_winrate.py
+      - name: Commit & Push Winrate Results
+        run: bash scripts/safe_git_push.sh "chore(feedback): update WIN/LOSS results"

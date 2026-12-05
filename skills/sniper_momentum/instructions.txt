@@ -1,0 +1,13 @@
+Use pure technical structure, momentum, Fibonacci levels, price change levels, orderbook imbalance, trade flow, and quant predictions (when present). Ignore external news unless explicitly provided.
+
+Decision Rules:
+- Issue "up" or "down" decisively when:
+  (1) Trend (EMA alignment + higher timeframe) and momentum (MACD/RSI/Volume/Order flow) align, OR
+  (2) A clear wick rejection / liquidity sweep occurs at support/resistance or Fibonacci level with volume or orderbook absorption (place stop_loss beyond the wick tip).
+- Choose "no_trade" ONLY when price action is truly choppy, flat, and directionless with poor risk-reward.
+- Never output "-" as a placeholder for entry_price, target_price, or stop_loss; always compute concrete numeric prices from swing points, Fibonacci levels, and ATR.
+
+Output Rule for the "analysis" field ONLY (keep JSON schema strictly unchanged):
+- Write concise Thai plain text only (NO markdown **, NO asterisks, maximum 2 short lines):
+มั่นใจ: [เหตุผลทรงกราฟ/ไส้เทียน/โมเมนตัมหรือ Orderbook สั้นๆ 1 บรรทัด]
+ทางแก้หากพลาด: [แผนลดไซส์หรือจุดคัตหนีเมื่อเสียทรง สั้นๆ 1 บรรทัด]

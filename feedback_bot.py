@@ -1,0 +1,67 @@
+import sys
+import time
+import argparse
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR))
+
+from helper.feedback_tracker import check_and_feedback, send_feedback_telegram
+
+TH_TZ = timezone(timedelta(hours=7))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Bot 2: Independent Trade Outcome & Win-Rate Feedback Bot")
+    parser.add_argument("--token", default="", help="Telegram Bot Token ของบอทตัวที่ 2")
+    parser.add_argument("--chat-id", default="", help="Telegram Chat ID สำหรับรับผล Feedback")
+    parser.add_argument("--sleep", type=int, default=60, help="ตรวจเช็กผลทุกกี่วินาที")
+    parser.add_argument("--mode", choices=["loop", "once"], default="loop")
+    parser.add_argument("--summary-now", action="store_true", help="ส่งสรุป Win Rate ปัจจุบันเข้า Telegram ทันที")
+    args = parser.parse_args()
+
+    print("=" * 72)
+    print(f"🤖 เริ่มระบบ [BOT 2: FEEDBACK & WIN-RATE TRACKER] | รอบตรวจทุก {args.sleep} วินาที")
+    print("=" * 72)
+
+    while True:
+        try:
+            now_th = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S")
+            stats = check_and_feedback(
+                notify_telegram=True,
+                override_token=args.token,
+                override_chat_id=args.chat_id,
+            )
+            total_done = stats["wins"] + stats["losses"]
+            wr = (stats["wins"] / total_done * 100.0) if total_done > 0 else 0.0
+
+            print(
+                f"🔍 [{now_th} TH] ตรวจแล้ว {stats['checked']} ไม้ | "
+                f"ปิดใหม่รอบนี้: {stats['new_closed']} | ชนะ: {stats['wins']} | แพ้: {stats['losses']} | "
+                f"รอผล (PENDING): {stats['pending']} | Win Rate: {wr:.1f}%"
+            )
+
+            if args.summary_now:
+                summary_msg = (
+                    f"📊 สรุปสถิติ Win Rate ปัจจุบัน ({now_th} TH)\n"
+                    f"• ไม้ที่จบแล้ว: {total_done} ไม้ (ชนะ {stats['wins']} / แพ้ {stats['losses']})\n"
+                    f"• อัตราชนะ (Win Rate): {wr:.1f}%\n"
+                    f"• กำลังวิ่งรอผล (PENDING): {stats['pending']} ไม้"
+                )
+                send_feedback_telegram(summary_msg, None, args.token, args.chat_id)
+                args.summary_now = False
+
+        except Exception as e:
+            print(f"⚠️ Error ใน Feedback Bot: {e}")
+
+        if args.mode == "once":
+            break
+        time.sleep(args.sleep)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n🛑 หยุดระบบ FEEDBACK BOT เรียบร้อย")

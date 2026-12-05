@@ -1,0 +1,56 @@
+name: Trading Signal Bot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trading-bot-repo-sync
+  cancel-in-progress: false
+
+jobs:
+  scan-signals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Dependencies
+        run: pip install -q -r requirements.txt yfinance python-dotenv pillow
+      - name: Build .env from Secrets
+        env:
+          GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          G_KEYS="${GOOGLE_API_KEYS:-$GOOGLE_API_KEY}"
+          O_KEYS="${OPENROUTER_API_KEYS:-$OPENROUTER_API_KEY}"
+          PRIMARY_KEY="$(echo "${G_KEYS}" | cut -d',' -f1)"
+          if [ -z "$PRIMARY_KEY" ]; then PRIMARY_KEY="$(echo "${O_KEYS}" | cut -d',' -f1)"; fi
+          cat <<EOF > .env
+          TYPESAFE_API_KEY=Nohave
+          OPENROUTER_API_KEY=${PRIMARY_KEY}
+          MODEL_NAME=gemini-flash-lite-latest
+          ROTATION_MODE=gemini_first
+          GOOGLE_API_KEYS=${G_KEYS}
+          GOOGLE_MODEL=gemini-flash-lite-latest
+          OPENROUTER_API_KEYS=${O_KEYS}
+          OPENROUTER_MODEL_FAST=openrouter/free
+          TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+          TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+          EOF
+      - name: Run Scalp, Gold & News Watchers
+        run: |
+          python scalp_watcher.py -s BTCUSDT SOLUSDT --provider auto --interval 5m --higher-tf 15m 1h --conf 0.55 --cooldown 20 --quant --mode once
+          python hybrid_watcher.py -s XAUUSD --interval 15m --higher-tf 1h 4h --conf 0.58 --gain 0.40 --quant --mode once
+          python news_watcher.py -s BTCUSDT --provider auto --interval 1h --higher-tf 4h 1d --conf 0.62 --gain 1.20 --quant --mode once
+      - name: Commit & Push Charts and State
+        run: bash scripts/safe_git_push.sh "chore(bot): update signal charts & state"
