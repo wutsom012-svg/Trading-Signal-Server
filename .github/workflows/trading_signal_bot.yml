@@ -53,4 +53,4 @@ jobs:
           python hybrid_watcher.py -s XAUUSD --interval 15m --higher-tf 1h 4h --conf 0.58 --gain 0.40 --quant --mode once
           python news_watcher.py -s BTCUSDT --provider auto --interval 1h --higher-tf 4h 1d --conf 0.62 --gain 1.20 --quant --mode once
       - name: Commit and Push Charts and State
-        run: bash scripts/safe_git_push.sh "chore-bot-update-signal-charts-and-state"
+        run: bash scripts/safe_git_push.sh "chore(bot) - update signal charts & state"
