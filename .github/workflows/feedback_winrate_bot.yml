@@ -23,7 +23,7 @@ jobs:
       - name: Install Dependencies
         run: pip install -q -r requirements.txt yfinance python-dotenv pillow
       - name: Run Feedback Bot 2
-        env: 
+        env:
           FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
