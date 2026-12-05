@@ -2,8 +2,9 @@ name: Feedback Winrate Bot
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "*/5 * * * *"
+  # ปิด schedule ของ GitHub เพราะใช้ cron-job.org ปลุกแทนแล้ว
+  # schedule:
+  #   - cron: "*/5 * * * *"
 
 permissions:
   contents: write
