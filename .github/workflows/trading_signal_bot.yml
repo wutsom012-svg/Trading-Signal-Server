@@ -4,8 +4,13 @@ name: Trading Signal Bot
 # 🎛️ แผงควบคุมตั้งค่าบอท (แก้ตรงนี้จุดเดียวจบ)
 # ==========================================
 env:
-  # 1. โหมดสแกนสั้น (คริปโต)
-  SCALP_SYMBOLS: "BTCUSDT SOLUSDT"   # คู่เหรียญ (เว้นวรรคคั่น)
+  # --- สวิตช์เปิด/ปิดแต่ละตัว (true = เปิด, false = ปิด) ---
+  ENABLE_CRYPTO: "true"              # เปิด/ปิด โหมดสแกนสั้นคริปโต
+  ENABLE_GOLD: "false"               # เปิด/ปิด โหมดทองคำ (XAUUSD)
+  ENABLE_NEWS: "false"               # เปิด/ปิด โหมดข่าว (News & Macro)
+
+  # 1. โหมดสแกนสั้น (คริปโต) — อยากได้กี่เหรียญพิมพ์เว้นวรรคคั่น (เอาตัวเดียวก็ลบตัวอื่นออก)
+  SCALP_SYMBOLS: "BTCUSDT"           # ตัวอย่าง: "BTCUSDT" หรือ "BTCUSDT ETHUSDT SOLUSDT"
   SCALP_CONF: "0.55"                 # ความมั่นใจขั้นต่ำ (เช่น 0.50, 0.55)
   SCALP_COOLDOWN: "20"               # พักกี่นาทีหลังส่งซิกแนล
 
@@ -109,11 +114,17 @@ jobs:
           FORCE_FLAG: ${{ github.event.inputs.force_mytest == 'true' && '--force' || '' }}
         run: |
           if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
-            python scalp_watcher.py -s $SCALP_SYMBOLS --provider auto --interval "$SCAN_TF" --higher-tf 15m 1h --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
-            python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
+            if [ "$ENABLE_CRYPTO" = "true" ]; then
+              python scalp_watcher.py -s $SCALP_SYMBOLS --provider auto --interval "$SCAN_TF" --higher-tf 15m 1h --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
+            fi
+            if [ "$ENABLE_GOLD" = "true" ]; then
+              python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
+            fi
           fi
           if [ "$RUN_MODE" = "news" ] || [ "$RUN_MODE" = "both" ]; then
-            python news_watcher.py -s $NEWS_SYMBOL --provider auto --interval "$NEWS_TF" --higher-tf 4h 1d --conf "$NEWS_CONF" --gain "$NEWS_GAIN" --quant --mode once $FORCE_FLAG
+            if [ "$ENABLE_NEWS" = "true" ]; then
+              python news_watcher.py -s $NEWS_SYMBOL --provider auto --interval "$NEWS_TF" --higher-tf 4h 1d --conf "$NEWS_CONF" --gain "$NEWS_GAIN" --quant --mode once $FORCE_FLAG
+            fi
           fi
       - name: Commit and Push Charts and State
         run: bash scripts/safe_git_push.sh "chore-bot-update-signal-charts-and-state"
