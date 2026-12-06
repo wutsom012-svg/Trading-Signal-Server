@@ -86,7 +86,7 @@ def main():
                         "-s", sym,
                         "--interval", args.interval,
                         "--higher-timeframes", *args.higher_tf,
-                        "--preprocessors", "fibonacci", "price_change",
+                        "--preprocessors", "fibonacci", "price_change", "market_context",
                         "--inference-skill", "sniper_momentum",
                         "--iterations", "1",
                         "--confidence-threshold", str(args.conf),
