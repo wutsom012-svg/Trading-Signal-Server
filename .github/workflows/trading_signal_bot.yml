@@ -4,8 +4,11 @@ name: Trading Signal Bot
 # 🎛️ แผงควบคุมตั้งค่าบอท (แก้ตรงนี้จุดเดียวจบ)
 # ==========================================
 env:
-  # --- โมเดล AI ค่าเริ่มต้น (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
+  # --- ค่าเริ่มต้นทั้งหมด (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
   DEFAULT_AI_MODEL: "gemini-2.5-flash"
+  DEFAULT_RUN_MODE: "both"           # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
+  DEFAULT_SCAN_INTERVAL: "15m"       # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
+  DEFAULT_NEWS_INTERVAL: "1h"        # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
   # --- สวิตช์เปิด/ปิดแต่ละตัว (true = เปิด, false = ปิด) ---
   ENABLE_CRYPTO: "true"              # เปิด/ปิด โหมดสแกนสั้นคริปโต
@@ -14,8 +17,8 @@ env:
 
   # 1. โหมดสแกนสั้น (คริปโต) — อยากได้กี่เหรียญพิมพ์เว้นวรรคคั่น (เอาตัวเดียวก็ลบตัวอื่นออก)
   SCALP_SYMBOLS: "BTCUSDT"           # ตัวอย่าง: "BTCUSDT" หรือ "BTCUSDT ETHUSDT SOLUSDT"
-  SCALP_CONF: "0.65"                 # ความมั่นใจขั้นต่ำ (เช่น 0.50, 0.55)
-  SCALP_COOLDOWN: "20"                # พักกี่นาทีหลังส่งซิกแนล
+  SCALP_CONF: "0.65"                 # ความมั่นใจขั้นต่ำ (เช่น 0.55, 0.65)
+  SCALP_COOLDOWN: "20"               # พักกี่นาทีหลังส่งซิกแนล
 
   # 2. โหมดทองคำ (Hybrid)
   GOLD_SYMBOL: "XAUUSD"
@@ -53,7 +56,7 @@ on:
       scan_interval:
         description: "ความถี่โหมดสแกน (5m, 10m, 15m)"
         required: true
-        default: "5m"
+        default: "15m"
         type: choice
         options:
           - 5m
@@ -120,9 +123,9 @@ jobs:
       - name: Run Selected Mode (Scan / News / Both)
         env:
           ACTIVE_MODEL: ${{ github.event.inputs.ai_model || env.DEFAULT_AI_MODEL }}
-          RUN_MODE: ${{ github.event.inputs.mode || 'both' }}
-          SCAN_TF: ${{ github.event.inputs.scan_interval || '5m' }}
-          NEWS_TF: ${{ github.event.inputs.news_interval || '1h' }}
+          RUN_MODE: ${{ github.event.inputs.mode || env.DEFAULT_RUN_MODE }}
+          SCAN_TF: ${{ github.event.inputs.scan_interval || env.DEFAULT_SCAN_INTERVAL }}
+          NEWS_TF: ${{ github.event.inputs.news_interval || env.DEFAULT_NEWS_INTERVAL }}
           FORCE_FLAG: ${{ github.event.inputs.force_mytest == 'true' && '--force' || '' }}
         run: |
           PROVIDER="auto"
@@ -130,9 +133,14 @@ jobs:
             PROVIDER="openrouter"
           fi
 
+          HIGHER_TF="15m 1h"
+          if [ "$SCAN_TF" = "15m" ]; then
+            HIGHER_TF="1h 4h"
+          fi
+
           if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
             if [ "$ENABLE_CRYPTO" = "true" ]; then
-              python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf 15m 1h --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
+              python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf $HIGHER_TF --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
             fi
             if [ "$ENABLE_GOLD" = "true" ]; then
               python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
