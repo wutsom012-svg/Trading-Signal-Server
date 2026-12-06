@@ -1,0 +1,2 @@
+ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path
+REF-SCALP-5M-20261206_141555,3747762e-e736-4c65-8c1e-1a7c436bd542,2026-12-06 14:15:56,scalp,5m,BTCUSDT,UNKNOWN,43835.25,43500.0,44020.0,0.0,1.81,-,PENDING,0.0,-,charts/scalp/5m/BTCUSDT/REF-SCALP-5M-20261206_141555_BTCUSDT_UNKNOWN.png
