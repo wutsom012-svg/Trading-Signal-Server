@@ -20,6 +20,15 @@ def now_th():
     return datetime.now(TH_TZ)
 
 
+def _normalize_side(val: str) -> str:
+    s = str(val or "").lower().strip()
+    if s in ("up", "buy", "long"):
+        return "UP"
+    if s in ("down", "sell", "short"):
+        return "DOWN"
+    return "UNKNOWN"
+
+
 def _get_latest_analysis_meta(symbol: str) -> dict:
     meta = {
         "record_id": "-",
@@ -40,7 +49,12 @@ def _get_latest_analysis_meta(symbol: str) -> dict:
             if isinstance(data, list) and data:
                 data = data[-1]
             if isinstance(data, dict):
-                meta.update({k: data[k] for k in meta if k in data and data[k] is not None})
+                for k in ("record_id", "entry_price", "target_price", "stop_loss", "confidence", "rr", "model_name", "signal_time"):
+                    if k in data and data[k] is not None:
+                        meta[k] = data[k]
+                raw_sc = data.get("scenario") or data.get("predicted_label")
+                if raw_sc:
+                    meta["scenario"] = _normalize_side(raw_sc)
         except Exception:
             pass
 
@@ -50,9 +64,13 @@ def _get_latest_analysis_meta(symbol: str) -> dict:
             plist = json.loads(pending_file.read_text(encoding="utf-8"))
             for item in reversed(plist):
                 if str(item.get("symbol", "")).upper() == symbol.upper():
-                    meta["record_id"] = item.get("record_id", meta["record_id"])
+                    if item.get("record_id"):
+                        meta["record_id"] = item.get("record_id")
+                    side = _normalize_side(item.get("predicted_label") or item.get("scenario") or "")
+                    if side != "UNKNOWN":
+                        meta["scenario"] = side
                     for k in ("entry_price", "target_price", "stop_loss"):
-                        if item.get(k):
+                        if item.get(k) not in (None, "", 0, 0.0):
                             meta[k] = item[k]
                     break
         except Exception:
@@ -60,10 +78,17 @@ def _get_latest_analysis_meta(symbol: str) -> dict:
 
     try:
         e, tp, sl = float(meta["entry_price"]), float(meta["target_price"]), float(meta["stop_loss"])
-        sc = str(meta["scenario"]).lower().strip()
+        sc = _normalize_side(meta["scenario"])
+        if sc == "UNKNOWN" and e > 0 and tp > 0 and sl > 0:
+            if tp > e and sl < e:
+                meta["scenario"] = "UP"
+                sc = "UP"
+            elif tp < e and sl > e:
+                meta["scenario"] = "DOWN"
+                sc = "DOWN"
         if e > 0 and tp > 0 and sl > 0 and float(meta["rr"] or 0) <= 0:
-            gain = (tp - e) if sc == "up" else (e - tp)
-            risk = (e - sl) if sc == "up" else (sl - e)
+            gain = (tp - e) if sc == "UP" else (e - tp)
+            risk = (e - sl) if sc == "UP" else (sl - e)
             if gain > 0 and risk > 0:
                 meta["rr"] = round(gain / risk, 2)
     except Exception:
@@ -107,7 +132,7 @@ def archive_chart(mode: str, symbol: str, interval: str, min_mtime: float = 0.0)
     mode_clean = mode.lower().strip()
     tf_clean = interval.lower().strip()
     sym_clean = symbol.upper().strip()
-    side_clean = str(meta.get("scenario", "NA")).upper()
+    side_clean = _normalize_side(meta.get("scenario", "UNKNOWN"))
 
     ref_id = f"REF-{mode_clean.upper()}-{tf_clean.upper()}-{now_str}"
     target_dir = CHARTS_ROOT / mode_clean / tf_clean / sym_clean
