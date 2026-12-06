@@ -139,8 +139,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
     for idx, row in df.iterrows():
         status = str(row["status"]).upper()
-        side = str(row.get("scenario", "")).lower()
-        if status != "PENDING" or side not in ("up", "down"):
+        if status != "PENDING":
             continue
 
         sym = str(row.get("symbol", "BTCUSDT")).upper()
@@ -153,6 +152,20 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
         if entry <= 0 or tp <= 0 or sl <= 0:
             continue
+
+        side = str(row.get("scenario", "")).lower().strip()
+        if side in ("buy", "long"):
+            side = "up"
+        elif side in ("sell", "short"):
+            side = "down"
+        elif side not in ("up", "down"):
+            if tp > entry and sl < entry:
+                side = "up"
+            elif tp < entry and sl > entry:
+                side = "down"
+            else:
+                continue
+            df.at[idx, "scenario"] = side
 
         key = (sym, tf)
         if key not in candle_cache:
