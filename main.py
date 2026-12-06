@@ -761,6 +761,28 @@ def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: 
     if result["confidence"] >= args.confidence_threshold and result["gain_ratio"] >= args.gain_ratio_threshold:
         result["Symbol"] = symbol
         message = format_minimal_pro(result)
+
+        # --- คำนวณขนาดไม้ (Position Sizing) ตามความเสี่ยงพอร์ต ---
+        try:
+            portfolio_usdt = float(os.getenv("PORTFOLIO_USDT", "100") or 100)
+            risk_pct = float(os.getenv("RISK_PCT", "2.0") or 2.0)
+            leverage = max(1.0, float(os.getenv("TRADE_LEVERAGE", "5") or 5))
+            entry_p = float(result.get("entry_price") or 0)
+            sl_p = float(result.get("stop_loss") or 0)
+            if portfolio_usdt > 0 and risk_pct > 0 and entry_p > 0 and sl_p > 0:
+                sl_dist = abs(entry_p - sl_p) / entry_p
+                if sl_dist > 0:
+                    risk_usdt = portfolio_usdt * (risk_pct / 100.0)
+                    notional_usdt = risk_usdt / sl_dist
+                    margin_usdt = notional_usdt / leverage
+                    message += (
+                        f"\n\n💼 <b>ขนาดไม้แนะนำ</b> (พอร์ต ${portfolio_usdt:,.0f} | เสี่ยง {risk_pct:g}% = ${risk_usdt:,.2f})\n"
+                        f"• เปิดออเดอร์ (Notional): <b>${notional_usdt:,.2f}</b>\n"
+                        f"• ใช้ Margin ({leverage:g}x): <b>${margin_usdt:,.2f}</b>"
+                    )
+        except Exception:
+            pass
+
         if args.dry_run:
             print("📋 DRY RUN: Would send signal to Telegram")
             print(json.dumps({"status": "dry_run", "dry_run": True, "message": message}, ensure_ascii=False))
