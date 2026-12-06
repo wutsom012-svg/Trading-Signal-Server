@@ -1,12 +1,15 @@
 import os
+import json
 import requests
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pandas as pd
+import numpy as np
 from PIL import Image, ImageDraw
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
+LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
 TH_TZ = timezone(timedelta(hours=7))
 
 
@@ -121,6 +124,92 @@ def _get_eval_candles(symbol: str, tf: str) -> pd.DataFrame:
     return c_df
 
 
+def _record_sl_lesson(
+    ref_id: str,
+    symbol: str,
+    tf: str,
+    side: str,
+    entry: float,
+    sl: float,
+    pnl_pct: float,
+    sig_time: pd.Timestamp,
+    hit_time: str,
+    c_df: pd.DataFrame,
+):
+    """Save a structured SL post-mortem case into cache/trade_lessons.json."""
+    try:
+        lessons = []
+        if LESSONS_FILE.exists():
+            lessons = json.loads(LESSONS_FILE.read_text(encoding="utf-8"))
+        if any(item.get("ref_id") == ref_id for item in lessons):
+            return
+
+        sl_dist_pct = round(abs(entry - sl) / entry * 100.0, 2) if entry else 0.0
+        try:
+            dur_mins = max(0, int((pd.to_datetime(hit_time) - sig_time).total_seconds() // 60))
+        except Exception:
+            dur_mins = -1
+
+        trend_tag = "unknown"
+        rsi_val = None
+        rsi_zone = "neutral"
+
+        past = c_df[c_df["time"] <= sig_time].copy()
+        if len(past) >= 20:
+            ema20 = float(past["close"].ewm(span=20, adjust=False).mean().iloc[-1])
+            trend_tag = "above_ema20" if entry >= ema20 else "below_ema20"
+
+            delta = past["close"].diff()
+            gain = delta.clip(lower=0).rolling(14).mean()
+            loss = (-delta.clip(upper=0)).rolling(14).mean()
+            rsi_series = (100 - (100 / (1 + gain / loss.replace(0, np.nan)))).fillna(50.0)
+            rsi_val = round(float(rsi_series.iloc[-1]), 1)
+            if rsi_val >= 65:
+                rsi_zone = "overbought"
+            elif rsi_val <= 35:
+                rsi_zone = "oversold"
+
+        reasons = []
+        if side == "up" and trend_tag == "below_ema20":
+            reasons.append("counter-trend UP below EMA20 (catching falling knife)")
+        elif side == "down" and trend_tag == "above_ema20":
+            reasons.append("counter-trend DOWN above EMA20")
+        if sl_dist_pct < 0.60:
+            reasons.append(f"tight SL ({sl_dist_pct}%) easily swept by noise")
+        if 0 <= dur_mins <= 15:
+            reasons.append(f"stopped out rapidly in {dur_mins}m (bad timing/momentum against entry)")
+        if side == "up" and rsi_zone == "overbought":
+            reasons.append(f"chased UP at high RSI ({rsi_val})")
+        elif side == "down" and rsi_zone == "oversold":
+            reasons.append(f"chased DOWN at low RSI ({rsi_val})")
+        if not reasons:
+            reasons.append("setup failed structure and hit SL")
+
+        lessons.append({
+            "ref_id": ref_id,
+            "closed_at": hit_time,
+            "symbol": symbol,
+            "interval": tf,
+            "side": side,
+            "pnl_pct": round(pnl_pct, 2),
+            "sl_dist_pct": sl_dist_pct,
+            "duration_mins": dur_mins,
+            "trend_tag": trend_tag,
+            "rsi_at_entry": rsi_val,
+            "rsi_zone": rsi_zone,
+            "lesson": "; ".join(reasons),
+        })
+
+        LESSONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LESSONS_FILE.write_text(
+            json.dumps(lessons[-100:], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(f"🧠 บันทึกบทเรียน SL ({ref_id}) ลง cache/trade_lessons.json เรียบร้อย")
+    except Exception as e:
+        print(f"⚠️ บันทึกบทเรียน SL ไม่สำเร็จ: {e}")
+
+
 def check_and_feedback(notify_telegram: bool = True, override_token: str = "", override_chat_id: str = "") -> dict:
     if not INDEX_CSV.exists():
         return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0}
@@ -200,6 +289,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "pnl_pct"] = round(pnl_pct, 2)
             df.at[idx, "closed_at"] = hit_time
             new_closed_count += 1
+
+            if outcome == "LOSS":
+                _record_sl_lesson(ref_id, sym, tf, side, entry, sl, pnl_pct, sig_time, hit_time, c_df)
 
             chart_rel = str(row.get("chart_path", ""))
             chart_full = BASE_DIR / chart_rel if chart_rel else None
