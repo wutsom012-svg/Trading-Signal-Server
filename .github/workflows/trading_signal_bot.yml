@@ -4,6 +4,9 @@ name: Trading Signal Bot
 # 🎛️ แผงควบคุมตั้งค่าบอท (แก้ตรงนี้จุดเดียวจบ)
 # ==========================================
 env:
+  # --- โมเดล AI ค่าเริ่มต้น (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
+  DEFAULT_AI_MODEL: "gemini-2.5-flash"
+
   # --- สวิตช์เปิด/ปิดแต่ละตัว (true = เปิด, false = ปิด) ---
   ENABLE_CRYPTO: "true"              # เปิด/ปิด โหมดสแกนสั้นคริปโต
   ENABLE_GOLD: "false"               # เปิด/ปิด โหมดทองคำ (XAUUSD)
@@ -12,7 +15,7 @@ env:
   # 1. โหมดสแกนสั้น (คริปโต) — อยากได้กี่เหรียญพิมพ์เว้นวรรคคั่น (เอาตัวเดียวก็ลบตัวอื่นออก)
   SCALP_SYMBOLS: "BTCUSDT"           # ตัวอย่าง: "BTCUSDT" หรือ "BTCUSDT ETHUSDT SOLUSDT"
   SCALP_CONF: "0.55"                 # ความมั่นใจขั้นต่ำ (เช่น 0.50, 0.55)
-  SCALP_COOLDOWN: "0"               # พักกี่นาทีหลังส่งซิกแนล
+  SCALP_COOLDOWN: "0"                # พักกี่นาทีหลังส่งซิกแนล
 
   # 2. โหมดทองคำ (Hybrid)
   GOLD_SYMBOL: "XAUUSD"
@@ -28,6 +31,16 @@ env:
 on:
   workflow_dispatch:
     inputs:
+      ai_model:
+        description: "เลือกโมเดล AI ที่ใช้วิเคราะห์ (ค่าเริ่มต้นใช้ตาม DEFAULT_AI_MODEL)"
+        required: true
+        default: "gemini-2.5-flash"
+        type: choice
+        options:
+          - gemini-2.5-flash
+          - gemini-2.5-pro
+          - gemini-flash-lite-latest
+          - openrouter/free
       mode:
         description: "เลือกโหมดการทำงาน (both = ทั้งคู่, scan = โหมดสแกนสั้น, news = โหมดข่าวถือหลัก ชม./ข้ามวัน)"
         required: true
@@ -60,9 +73,6 @@ on:
         required: true
         default: false
         type: boolean
-  # ปิด schedule ของ GitHub เพราะใช้ cron-job.org ปลุกแทนแล้ว
-  # schedule:
-  #   - cron: "*/5 * * * *"
 
 permissions:
   contents: write
@@ -83,6 +93,7 @@ jobs:
         run: pip install -q -r requirements.txt yfinance python-dotenv pillow six
       - name: Build env from Secrets
         env:
+          ACTIVE_MODEL: ${{ github.event.inputs.ai_model || env.DEFAULT_AI_MODEL }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS }}
@@ -97,10 +108,10 @@ jobs:
           {
             echo "TYPESAFE_API_KEY=Nohave"
             echo "OPENROUTER_API_KEY=${PRIMARY_KEY}"
-            echo "MODEL_NAME=gemini-flash-lite-latest"
+            echo "MODEL_NAME=${ACTIVE_MODEL}"
             echo "ROTATION_MODE=gemini_first"
             echo "GOOGLE_API_KEYS=${G_KEYS}"
-            echo "GOOGLE_MODEL=gemini-flash-lite-latest"
+            echo "GOOGLE_MODEL=${ACTIVE_MODEL}"
             echo "OPENROUTER_API_KEYS=${O_KEYS}"
             echo "OPENROUTER_MODEL_FAST=openrouter/free"
             echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}"
@@ -108,14 +119,20 @@ jobs:
           } > .env
       - name: Run Selected Mode (Scan / News / Both)
         env:
+          ACTIVE_MODEL: ${{ github.event.inputs.ai_model || env.DEFAULT_AI_MODEL }}
           RUN_MODE: ${{ github.event.inputs.mode || 'both' }}
           SCAN_TF: ${{ github.event.inputs.scan_interval || '5m' }}
           NEWS_TF: ${{ github.event.inputs.news_interval || '1h' }}
           FORCE_FLAG: ${{ github.event.inputs.force_mytest == 'true' && '--force' || '' }}
         run: |
+          PROVIDER="auto"
+          if [[ "$ACTIVE_MODEL" == *"/"* ]]; then
+            PROVIDER="openrouter"
+          fi
+
           if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
             if [ "$ENABLE_CRYPTO" = "true" ]; then
-              python scalp_watcher.py -s $SCALP_SYMBOLS --provider auto --interval "$SCAN_TF" --higher-tf 15m 1h --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
+              python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf 15m 1h --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
             fi
             if [ "$ENABLE_GOLD" = "true" ]; then
               python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
@@ -123,7 +140,7 @@ jobs:
           fi
           if [ "$RUN_MODE" = "news" ] || [ "$RUN_MODE" = "both" ]; then
             if [ "$ENABLE_NEWS" = "true" ]; then
-              python news_watcher.py -s $NEWS_SYMBOL --provider auto --interval "$NEWS_TF" --higher-tf 4h 1d --conf "$NEWS_CONF" --gain "$NEWS_GAIN" --quant --mode once $FORCE_FLAG
+              python news_watcher.py -s $NEWS_SYMBOL --provider "$PROVIDER" --interval "$NEWS_TF" --higher-tf 4h 1d --conf "$NEWS_CONF" --gain "$NEWS_GAIN" --quant --mode once $FORCE_FLAG
             fi
           fi
       - name: Commit and Push Charts and State
