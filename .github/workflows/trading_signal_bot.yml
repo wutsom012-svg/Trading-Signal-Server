@@ -10,6 +10,11 @@ env:
   DEFAULT_SCAN_INTERVAL: "15m"       # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
   DEFAULT_NEWS_INTERVAL: "1h"        # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
+  # --- ตั้งค่าขนาดพอร์ตและคุมความเสี่ยง (แสดงขนาดไม้แนะนำใน Telegram) ---
+  PORTFOLIO_USDT: "100"              # ขนาดพอร์ตปัจจุบัน (USDT)
+  RISK_PCT: "2.0"                    # ยอมเสียได้กี่ % ต่อไม้ (แนะนำ 1.0 - 2.0)
+  TRADE_LEVERAGE: "5"                # Leverage ที่ใช้คำนวณ Margin (แนะนำ 3 - 5)
+
   # --- พารามิเตอร์ปลุก AI แยกตามสโคปนาที (ยึดตาม SCAN_INTERVAL ที่เลือกอัตโนมัติ) ---
   SPIKE_5M: "1.35"
   WICK_5M: "2.2"
@@ -127,6 +132,9 @@ jobs:
             echo "OPENROUTER_MODEL_FAST=openrouter/free"
             echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}"
             echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}"
+            echo "PORTFOLIO_USDT=${PORTFOLIO_USDT}"
+            echo "RISK_PCT=${RISK_PCT}"
+            echo "TRADE_LEVERAGE=${TRADE_LEVERAGE}"
           } > .env
       - name: Run Selected Mode (Scan / News / Both)
         env:
