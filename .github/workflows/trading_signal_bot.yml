@@ -10,6 +10,14 @@ env:
   DEFAULT_SCAN_INTERVAL: "15m"       # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
   DEFAULT_NEWS_INTERVAL: "1h"        # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
+  # --- พารามิเตอร์ปลุก AI แยกตามสโคปนาที (ยึดตาม SCAN_INTERVAL ที่เลือกอัตโนมัติ) ---
+  SPIKE_5M: "1.35"
+  WICK_5M: "2.2"
+  SPIKE_10M: "1.15"
+  WICK_10M: "1.8"
+  SPIKE_15M: "1.00"
+  WICK_15M: "1.6"
+
   # --- สวิตช์เปิด/ปิดแต่ละตัว (true = เปิด, false = ปิด) ---
   ENABLE_CRYPTO: "true"              # เปิด/ปิด โหมดสแกนสั้นคริปโต
   ENABLE_GOLD: "false"               # เปิด/ปิด โหมดทองคำ (XAUUSD)
@@ -133,14 +141,25 @@ jobs:
             PROVIDER="openrouter"
           fi
 
-          HIGHER_TF="15m 1h"
           if [ "$SCAN_TF" = "15m" ]; then
             HIGHER_TF="1h 4h"
+            SPIKE_MULT="$SPIKE_15M"
+            WICK_RATIO="$WICK_15M"
+          elif [ "$SCAN_TF" = "10m" ]; then
+            HIGHER_TF="15m 1h"
+            SPIKE_MULT="$SPIKE_10M"
+            WICK_RATIO="$WICK_10M"
+          else
+            HIGHER_TF="15m 1h"
+            SPIKE_MULT="$SPIKE_5M"
+            WICK_RATIO="$WICK_5M"
           fi
+
+          echo "⚙️ Active Preset [${SCAN_TF}]: higher_tf=${HIGHER_TF} | spike_mult=${SPIKE_MULT} | wick_ratio=${WICK_RATIO}"
 
           if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
             if [ "$ENABLE_CRYPTO" = "true" ]; then
-              python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf $HIGHER_TF --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
+              python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf $HIGHER_TF --spike-mult "$SPIKE_MULT" --wick-ratio "$WICK_RATIO" --conf "$SCALP_CONF" --cooldown "$SCALP_COOLDOWN" --quant --mode once $FORCE_FLAG
             fi
             if [ "$ENABLE_GOLD" = "true" ]; then
               python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
