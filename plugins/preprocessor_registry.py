@@ -15,6 +15,10 @@ BUILTIN_PREPROCESSORS = {
         "plugins.preprocessors.price_change",
         "PriceChangePreprocessor",
     ),
+    "market_context": (
+        "plugins.preprocessors.market_context",
+        "MarketContextPreprocessor",
+    ),
 }
 
 
@@ -30,7 +34,7 @@ def load_preprocessor(name: str) -> PreprocessingPlugin:
     else:
         raise ValueError(
             f"Unknown preprocessor '{plugin_name}'. Use 'none', 'fibonacci', "
-            "'price_change', "
+            "'price_change', 'market_context', "
             "or a module.path:ClassName reference."
         )
 
