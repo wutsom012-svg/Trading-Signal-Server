@@ -1,15 +1,20 @@
-"""Fetch external market context: Crypto Funding Rate / OI / Fear&Greed and Gold Macro (DXY, US10Y)."""
+"""Fetch external market context: Crypto Funding Rate / OI / Fear&Greed, Gold Macro (DXY, US10Y), and Past SL Lessons."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 import requests
 
 from plugins.preprocessing import PreprocessingPlugin
 
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
+
 
 class MarketContextPreprocessor(PreprocessingPlugin):
-    """Add derivatives sentiment for crypto and macro pressure (DXY/US10Y) for gold."""
+    """Add derivatives sentiment for crypto, macro pressure for gold, and similar past SL lessons."""
 
     def _extract_symbol(self, market_data: dict[str, Any]) -> str:
         for key in ("symbol", "ticker"):
@@ -23,6 +28,64 @@ class MarketContextPreprocessor(PreprocessingPlugin):
                 if isinstance(val, str) and val.strip():
                     return val.strip().upper()
         return ""
+
+    def _detect_current_tags(self, market_data: dict[str, Any]) -> tuple[str, str]:
+        trend_tag, rsi_zone = "unknown", "neutral"
+        candles = market_data.get("price_history")
+        latest = candles[0] if isinstance(candles, list) and candles else None
+        if isinstance(latest, dict):
+            close_p = latest.get("close")
+            ema20 = latest.get("EMA20") or latest.get("ema20")
+            rsi = latest.get("rsi") or latest.get("RSI")
+            try:
+                if close_p is not None and ema20 is not None:
+                    trend_tag = "above_ema20" if float(close_p) >= float(ema20) else "below_ema20"
+            except (TypeError, ValueError):
+                pass
+            try:
+                if rsi is not None:
+                    r = float(rsi)
+                    rsi_zone = "overbought" if r >= 65 else "oversold" if r <= 35 else "neutral"
+            except (TypeError, ValueError):
+                pass
+        return trend_tag, rsi_zone
+
+    def _load_similar_sl_lessons(self, symbol: str, market_data: dict[str, Any], top_k: int = 3) -> list[dict[str, Any]]:
+        if not LESSONS_FILE.exists():
+            return []
+        try:
+            lessons = json.loads(LESSONS_FILE.read_text(encoding="utf-8"))
+            if not isinstance(lessons, list) or not lessons:
+                return []
+        except Exception:
+            return []
+
+        cur_trend, cur_rsi_zone = self._detect_current_tags(market_data)
+        scored = []
+        for idx, item in enumerate(lessons):
+            score = 0
+            if str(item.get("symbol", "")).upper() == symbol:
+                score += 4
+            if cur_trend != "unknown" and item.get("trend_tag") == cur_trend:
+                score += 2
+            if item.get("rsi_zone") == cur_rsi_zone:
+                score += 1
+            scored.append((score, idx, item))
+
+        scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        top_items = [x[2] for x in scored[:top_k] if x[0] >= 4]
+        return [
+            {
+                "closed_at": it.get("closed_at"),
+                "side": it.get("side"),
+                "interval": it.get("interval"),
+                "pnl_pct": it.get("pnl_pct"),
+                "trend_tag": it.get("trend_tag"),
+                "rsi_at_entry": it.get("rsi_at_entry"),
+                "lesson": it.get("lesson"),
+            }
+            for it in top_items
+        ]
 
     def _fetch_okx_derivatives(self, symbol: str) -> dict[str, Any]:
         base = symbol[:-4] if symbol.endswith("USDT") else symbol
@@ -114,5 +177,9 @@ class MarketContextPreprocessor(PreprocessingPlugin):
             if macro:
                 result["gold_macro"] = macro
                 result["macro_note"] = "DXY or US10Y rising sharply usually pressures Gold downward."
+
+        past_lessons = self._load_similar_sl_lessons(symbol, market_data, top_k=3)
+        if past_lessons:
+            result["past_sl_lessons"] = past_lessons
 
         return result
