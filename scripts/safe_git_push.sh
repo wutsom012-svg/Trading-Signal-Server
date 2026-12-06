@@ -8,7 +8,7 @@ git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
 [ -d "charts" ] && git add charts/ || true
-for target in cache/scalp_state.json cache/seen_news_ids.json cache/pending_live_signals.json .key_rotation_step; do
+for target in charts/chart_index.csv cache/scalp_state.json cache/seen_news_ids.json cache/pending_live_signals.json .key_rotation_step; do
   [ -e "$target" ] && git add -f "$target" || true
 done
 
