@@ -635,7 +635,7 @@ def _build_api_queue(selected_model: str):
     google_keys = [k for k in g_raw if k.startswith(("AIza", "AQ."))]
     openrouter_keys = [k for k in o_raw if k.startswith("sk-or-")]
 
-    env_d_model = _os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip()
+    env_d_model = _os.getenv("DEEPSEEK_MODEL", "deepseek-flash").strip()
     env_g_model = _os.getenv("GOOGLE_MODEL", "gemini-flash-lite-latest").strip()
     env_o_model = _os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free").strip()
 
