@@ -5,10 +5,10 @@ name: Trading Signal Bot
 # ==========================================
 env:
   # --- ค่าเริ่มต้นทั้งหมด (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
-  DEFAULT_AI_MODEL: "gemini-2.5-flash"
-  DEFAULT_RUN_MODE: "both"           # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
-  DEFAULT_SCAN_INTERVAL: "15m"       # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
-  DEFAULT_NEWS_INTERVAL: "1h"        # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
+  DEFAULT_AI_MODEL: "gemini-2.5-flash" # ใส่ DEEPSEEK_API_KEY แล้วเปลี่ยนเป็น "deepseek-chat" ได้เลย
+  DEFAULT_RUN_MODE: "both"             # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
+  DEFAULT_SCAN_INTERVAL: "15m"         # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
+  DEFAULT_NEWS_INTERVAL: "1h"          # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
   # --- ตั้งค่าขนาดพอร์ตและคุมความเสี่ยง (แสดงขนาดไม้แนะนำใน Telegram) ---
   PORTFOLIO_USDT: "100"              # ขนาดพอร์ตปัจจุบัน (USDT)
@@ -53,6 +53,8 @@ on:
         default: "gemini-2.5-flash"
         type: choice
         options:
+          - deepseek-chat
+          - deepseek-reasoner
           - gemini-2.5-flash
           - gemini-2.5-pro
           - gemini-flash-lite-latest
@@ -110,6 +112,8 @@ jobs:
       - name: Build env from Secrets
         env:
           ACTIVE_MODEL: ${{ github.event.inputs.ai_model || env.DEFAULT_AI_MODEL }}
+          DEEPSEEK_API_KEYS: ${{ secrets.DEEPSEEK_API_KEYS }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS }}
@@ -117,15 +121,20 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
+          D_KEYS="${DEEPSEEK_API_KEYS:-$DEEPSEEK_API_KEY}"
           G_KEYS="${GOOGLE_API_KEYS:-$GOOGLE_API_KEY}"
           O_KEYS="${OPENROUTER_API_KEYS:-$OPENROUTER_API_KEY}"
           PRIMARY_KEY="$(echo "${G_KEYS}" | cut -d',' -f1)"
           if [ -z "$PRIMARY_KEY" ]; then PRIMARY_KEY="$(echo "${O_KEYS}" | cut -d',' -f1)"; fi
+          if [ -z "$PRIMARY_KEY" ]; then PRIMARY_KEY="$(echo "${D_KEYS}" | cut -d',' -f1)"; fi
           {
             echo "TYPESAFE_API_KEY=Nohave"
             echo "OPENROUTER_API_KEY=${PRIMARY_KEY}"
             echo "MODEL_NAME=${ACTIVE_MODEL}"
             echo "ROTATION_MODE=gemini_first"
+            echo "DEEPSEEK_API_KEYS=${D_KEYS}"
+            echo "DEEPSEEK_API_KEY=${D_KEYS}"
+            echo "DEEPSEEK_MODEL=deepseek-chat"
             echo "GOOGLE_API_KEYS=${G_KEYS}"
             echo "GOOGLE_MODEL=${ACTIVE_MODEL}"
             echo "OPENROUTER_API_KEYS=${O_KEYS}"
