@@ -14,31 +14,35 @@ Data Scope: Use ONLY the supplied candles, higher-TF structure, EMA, RSI, MACD, 
   * Strong DXY/US10Y "up" pressures Gold downward; strong "down" supports Gold upward.
 - Past SL Memory (`past_sl_lessons`, if present):
   * Treat these as REFERENCE WARNINGS from similar past market states, NOT rigid bans.
-  * If the current setup repeats the exact same mistake (e.g., entering UP below EMA20 or setting SL too tight) WITHOUT strong new HTF/volume confirmation -> output "no_trade".
+  * If the current setup repeats the exact same mistake (e.g., entering UP below EMA20, chasing into resistance, or setting SL too tight) WITHOUT strong new HTF/volume confirmation -> output "no_trade".
 
 === STEP 3: VALID ENTRY PLAYBOOKS (MUST MATCH AT LEAST ONE) ===
-Playbook A — Trend Pullback & Continuation:
+Playbook A — Trend Pullback & Continuation (STRICT NUMERIC CHECK):
 - Execution TF and HTF EMAs align in the same direction.
-- Price pulls back cleanly to a dynamic EMA zone, prior breakout structure, or 0.382–0.618 Fibonacci retracement.
+- Price MUST actually be inside or touching the pullback zone: distance from current close to EMA20 MUST be <= 0.5 * ATR (or cleanly retesting prior breakout structure / 0.382–0.618 Fibonacci).
+- NEVER claim "pullback to EMA" if the latest candle is a large green/red impulse candle that already bounced far away from EMA20.
 - Rejection candle or momentum shift (MACD/RSI turning with volume/trade-flow confirmation) appears.
 
 Playbook B — Liquidity Sweep / Reversal at Key Zone:
 - Price sweeps a clear prior swing high/low or hits a major Supply/Demand or Fibonacci level.
 - Immediate sharp wick rejection (close back inside the range) backed by volume spike or orderbook absorption.
-- Place stop_loss strictly beyond the sweep wick tip + small ATR buffer.
+- Place stop_loss strictly beyond the sweep wick tip + ATR buffer.
 
 === STEP 4: INTERNAL BULL vs BEAR DEBATE & DISQUALIFICATION (OUTPUT "no_trade" IMMEDIATELY) ===
 Before deciding, weigh the strongest Bull argument vs the strongest Bear argument. If no clear edge wins, output "no_trade".
 1. Poor Risk-Reward: If calculated RR (distance to target_price / distance to stop_loss) is below 1.5 -> "no_trade".
-2. Chasing / Overextended: If price just printed a massive impulse candle far away from EMA or RSI is already extreme without a pullback -> "no_trade".
+2. Chasing / Overextended (HARD BAN):
+   - For "up": If `(close - EMA20) > 0.6 * ATR`, OR if the latest candle is a large green impulse candle closing near the recent swing high/range top -> "no_trade".
+   - For "down": If `(EMA20 - close) > 0.6 * ATR`, OR if the latest candle is a large red impulse candle closing near the recent swing low/range bottom -> "no_trade".
 3. Obstacle Blocking Path: If issuing "up" directly into nearby major resistance, or "down" directly into nearby major support (before reaching 1.5R) -> "no_trade".
 4. Choppy / Flat Market: Overlapping candles, flat EMAs, low volume, or conflicting signals between HTF and execution TF -> "no_trade".
 5. Repeating Past SL Mistake: Setup mirrors a recent `past_sl_lessons` failure without a clear new structural edge -> "no_trade".
+6. Borderline Setup: Do NOT force a trade with weak confidence (0.60–0.68). Only assign confidence >= 0.72 to A+ textbook setups; otherwise output "no_trade".
 
 === STEP 5: CONCRETE EXECUTION & RISK LEVELS ===
 - Never output "-" for entry_price, target_price, or stop_loss.
 - entry_price: Current realistic market/retest price.
-- stop_loss: Beyond structural invalidation (swing high/low or sweep wick) adjusted by ATR so normal noise does not stop it out.
+- stop_loss (ANTI-NOISE FLOOR): Must be beyond structural invalidation (swing high/low or sweep wick) AND the distance `abs(entry_price - stop_loss)` MUST be at least `1.2 * ATR` (do NOT set tight SLs like 0.5%–0.7% if ATR is wider). If a `>= 1.2 * ATR` stop_loss causes RR to drop below 1.5 -> output "no_trade".
 - target_price: Realistic next liquidity/structure level giving at least RR >= 1.5.
 
 === OUTPUT RULE FOR "analysis" FIELD ONLY (KEEP JSON SCHEMA STRICTLY UNCHANGED) ===
