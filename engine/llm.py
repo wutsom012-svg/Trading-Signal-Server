@@ -627,18 +627,34 @@ def _build_api_queue(selected_model: str):
     rotation_mode = _os.getenv("ROTATION_MODE", "gemini_first").strip().lower()
     force_provider = _os.getenv("TSS_FORCE_PROVIDER", "auto").strip().lower()
 
+    d_raw = _parse_key_list("DEEPSEEK_API_KEYS", "DEEPSEEK_API_KEY")
     g_raw = _parse_key_list("GOOGLE_API_KEYS", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
     o_raw = _parse_key_list("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY")
 
+    deepseek_keys = [k for k in d_raw if k.startswith("sk-") and not k.startswith("sk-or-")]
     google_keys = [k for k in g_raw if k.startswith(("AIza", "AQ."))]
     openrouter_keys = [k for k in o_raw if k.startswith("sk-or-")]
 
+    env_d_model = _os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip()
     env_g_model = _os.getenv("GOOGLE_MODEL", "gemini-flash-lite-latest").strip()
     env_o_model = _os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free").strip()
 
+    is_deepseek_model = bool(selected_model and "/" not in selected_model and "deepseek" in selected_model.lower())
+    d_model = selected_model if is_deepseek_model else env_d_model
     g_model = selected_model if (selected_model and "/" not in selected_model and "gemini" in selected_model.lower()) else env_g_model
     o_model = selected_model if (selected_model and "/" in selected_model) else env_o_model
 
+    d_targets = [
+        {
+            "provider": "deepseek",
+            "key": k,
+            "model": d_model,
+            "base_url": "https://api.deepseek.com",
+            "timeout": 45.0,
+            "headers": {},
+        }
+        for k in deepseek_keys
+    ]
     g_targets = [
         {
             "provider": "google_ai_studio",
@@ -665,12 +681,20 @@ def _build_api_queue(selected_model: str):
         for k in openrouter_keys
     ]
 
+    if force_provider == "deepseek":
+        return d_targets
     if force_provider == "google":
         return g_targets
     if force_provider == "openrouter":
         return o_targets
 
+    if is_deepseek_model and d_targets:
+        return d_targets + g_targets + o_targets
+
     step = _next_rotation_step()
+    if rotation_mode == "deepseek_first" and d_targets:
+        return d_targets + g_targets + o_targets
+
     if rotation_mode == "round_robin":
         pool = []
         for g, o in _zip_longest(g_targets, o_targets):
@@ -679,7 +703,7 @@ def _build_api_queue(selected_model: str):
             if o:
                 pool.append(o)
         if not pool:
-            return []
+            return d_targets
         off = step % len(pool)
         return pool[off:] + pool[:off]
 
@@ -695,6 +719,8 @@ def _build_api_queue(selected_model: str):
     if second:
         off2 = step % len(second)
         queue.extend(second[off2:] + second[:off2])
+    if d_targets:
+        queue.extend(d_targets)
     return queue
 
 def inference(
@@ -737,7 +763,7 @@ def inference(
 
     queue = _build_api_queue(selected_model)
     if not queue:
-        raise RuntimeError("[LLM] ไม่พบ API Key ใน .env (ใส่ GOOGLE_API_KEYS หรือ OPENROUTER_API_KEYS)")
+        raise RuntimeError("[LLM] ไม่พบ API Key ใน .env (ใส่ DEEPSEEK_API_KEY, GOOGLE_API_KEYS หรือ OPENROUTER_API_KEYS)")
 
     errors = []
     for idx, target in enumerate(queue, 1):
