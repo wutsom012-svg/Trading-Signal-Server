@@ -37,7 +37,7 @@ Before deciding, weigh the strongest Bull argument vs the strongest Bear argumen
 3. Obstacle Blocking Path: If issuing "up" directly into nearby major resistance, or "down" directly into nearby major support (before reaching 1.5R) -> "no_trade".
 4. Choppy / Flat Market: Overlapping candles, flat EMAs, low volume, or conflicting signals between HTF and execution TF -> "no_trade".
 5. Repeating Past SL Mistake: Setup mirrors a recent `past_sl_lessons` failure without a clear new structural edge -> "no_trade".
-6. Borderline Setup: Do NOT force a trade with weak confidence (0.60–0.68). Only assign confidence >= 0.72 to A+ textbook setups; otherwise output "no_trade".
+6. Borderline Setup: Do NOT force a trade with weak confidence (< 0.55). Only assign confidence >= 0.55 to valid setups; otherwise output "no_trade".
 
 === STEP 5: CONCRETE EXECUTION & RISK LEVELS ===
 - Never output "-" for entry_price, target_price, or stop_loss.
