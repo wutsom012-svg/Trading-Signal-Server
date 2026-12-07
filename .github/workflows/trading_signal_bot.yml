@@ -5,7 +5,7 @@ name: Trading Signal Bot
 # ==========================================
 env:
   # --- ค่าเริ่มต้นทั้งหมด (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
-  DEFAULT_AI_MODEL: "gemini-2.5-flash" # ใส่ DEEPSEEK_API_KEY แล้วเปลี่ยนเป็น "deepseek-chat" ได้เลย
+  DEFAULT_AI_MODEL: "gemini-2.5-flash" # ใส่ DEEPSEEK_API_KEY แล้วเปลี่ยนเป็น "deepseek-flash" ได้เลย
   DEFAULT_RUN_MODE: "both"             # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
   DEFAULT_SCAN_INTERVAL: "15m"         # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
   DEFAULT_NEWS_INTERVAL: "1h"          # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
@@ -53,8 +53,8 @@ on:
         default: "gemini-2.5-flash"
         type: choice
         options:
-          - deepseek-chat
-          - deepseek-reasoner
+          - deepseek-flash
+          - deepseek-v4-pro
           - gemini-2.5-flash
           - gemini-2.5-pro
           - gemini-flash-lite-latest
@@ -134,7 +134,7 @@ jobs:
             echo "ROTATION_MODE=gemini_first"
             echo "DEEPSEEK_API_KEYS=${D_KEYS}"
             echo "DEEPSEEK_API_KEY=${D_KEYS}"
-            echo "DEEPSEEK_MODEL=deepseek-chat"
+            echo "DEEPSEEK_MODEL=deepseek-flash"
             echo "GOOGLE_API_KEYS=${G_KEYS}"
             echo "GOOGLE_MODEL=${ACTIVE_MODEL}"
             echo "OPENROUTER_API_KEYS=${O_KEYS}"
