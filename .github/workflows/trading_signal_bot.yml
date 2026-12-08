@@ -7,7 +7,7 @@ env:
   # --- ค่าเริ่มต้นทั้งหมด (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
   DEFAULT_AI_MODEL: "gemini-2.5-flash" # ใส่ DEEPSEEK_API_KEY แล้วเปลี่ยนเป็น "deepseek-flash" ได้เลย
   DEFAULT_RUN_MODE: "both"             # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
-  DEFAULT_SCAN_INTERVAL: "15m"         # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
+  DEFAULT_SCAN_INTERVAL: "5m"         # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
   DEFAULT_NEWS_INTERVAL: "1h"          # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
   # --- ตั้งค่าขนาดพอร์ตและคุมความเสี่ยง (แสดงขนาดไม้แนะนำใน Telegram) ---
