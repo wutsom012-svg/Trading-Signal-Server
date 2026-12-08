@@ -28,6 +28,57 @@ def _load_env_vars() -> dict:
     return env_vars
 
 
+def _get_paper_config() -> tuple[float, float, float, float]:
+    """Return (start_balance, risk_pct, leverage, round_trip_fee_pct)."""
+    env = _load_env_vars()
+    try:
+        start_balance = float(env.get("PORTFOLIO_USDT", 100.0))
+    except (TypeError, ValueError):
+        start_balance = 100.0
+    try:
+        risk_pct = float(env.get("RISK_PCT", 2.0))
+    except (TypeError, ValueError):
+        risk_pct = 2.0
+    try:
+        leverage = float(env.get("TRADE_LEVERAGE", 5.0))
+    except (TypeError, ValueError):
+        leverage = 5.0
+    try:
+        round_trip_fee_pct = float(env.get("PAPER_FEE_PCT", 0.10))  # 0.05% open + 0.05% close
+    except (TypeError, ValueError):
+        round_trip_fee_pct = 0.10
+    return start_balance, risk_pct, leverage, round_trip_fee_pct
+
+
+def _simulate_trade_usd(
+    current_balance: float,
+    entry: float,
+    sl: float,
+    pnl_pct: float,
+    risk_pct: float,
+    leverage: float,
+    round_trip_fee_pct: float,
+) -> tuple[float, float, float, float]:
+    """Calculate (notional_usd, fee_usd, net_pnl_usd, new_balance) for a closed paper trade."""
+    if current_balance <= 0 or entry <= 0:
+        return 0.0, 0.0, 0.0, max(0.0, current_balance)
+
+    sl_dist_ratio = abs(entry - sl) / entry
+    if sl_dist_ratio <= 1e-6:
+        sl_dist_ratio = 0.005
+
+    risk_usd = current_balance * (risk_pct / 100.0)
+    raw_notional = risk_usd / sl_dist_ratio
+    max_notional = current_balance * leverage
+    notional_usd = min(raw_notional, max_notional)
+
+    gross_pnl_usd = notional_usd * (pnl_pct / 100.0)
+    fee_usd = notional_usd * (round_trip_fee_pct / 100.0)
+    net_pnl_usd = gross_pnl_usd - fee_usd
+    new_balance = max(0.0, current_balance + net_pnl_usd)
+    return notional_usd, fee_usd, net_pnl_usd, new_balance
+
+
 def send_feedback_telegram(message: str, chart_path: Path | None = None, override_token: str = "", override_chat_id: str = ""):
     env = _load_env_vars()
     token = (
@@ -251,18 +302,32 @@ def _record_sl_lesson(
 
 
 def check_and_feedback(notify_telegram: bool = True, override_token: str = "", override_chat_id: str = "") -> dict:
+    start_balance, risk_pct, leverage, round_trip_fee_pct = _get_paper_config()
+
     if not INDEX_CSV.exists():
-        return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0}
+        return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0, "balance": round(start_balance, 2)}
 
     df = pd.read_csv(INDEX_CSV)
     if df.empty:
-        return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0}
+        return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0, "balance": round(start_balance, 2)}
 
-    for col, default_val in [("status", "PENDING"), ("pnl_pct", 0.0), ("closed_at", "-")]:
+    for col, default_val in [
+        ("status", "PENDING"),
+        ("pnl_pct", 0.0),
+        ("closed_at", "-"),
+        ("pnl_usd", np.nan),
+        ("fee_usd", np.nan),
+        ("balance_after", np.nan),
+    ]:
         if col not in df.columns:
             df[col] = default_val
 
     df["status"] = df["status"].fillna("PENDING").astype(str)
+
+    # Restore latest simulated balance from previously closed trades
+    valid_balances = pd.to_numeric(df["balance_after"], errors="coerce").dropna()
+    current_balance = float(valid_balances.iloc[-1]) if not valid_balances.empty else start_balance
+
     candle_cache = {}
     new_closed_count = 0
 
@@ -327,9 +392,20 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     break
 
         if outcome:
+            prev_balance = current_balance
+            notional_usd, fee_usd, net_pnl_usd, new_balance = _simulate_trade_usd(
+                prev_balance, entry, sl, pnl_pct, risk_pct, leverage, round_trip_fee_pct
+            )
+            current_balance = new_balance
+            total_pnl_usd = current_balance - start_balance
+            total_pnl_pct = (total_pnl_usd / start_balance * 100.0) if start_balance > 0 else 0.0
+
             df.at[idx, "status"] = outcome
             df.at[idx, "pnl_pct"] = round(pnl_pct, 2)
             df.at[idx, "closed_at"] = hit_time
+            df.at[idx, "pnl_usd"] = round(net_pnl_usd, 2)
+            df.at[idx, "fee_usd"] = round(fee_usd, 2)
+            df.at[idx, "balance_after"] = round(current_balance, 2)
             new_closed_count += 1
 
             if outcome == "LOSS":
@@ -360,6 +436,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 f"📌 ผลลัพธ์: {result_th} ({pnl_pct:+.2f}%)\n"
                 f"• Entry: {entry} | TP: {tp} | SL: {sl}\n"
                 f"⏰ เวลาปิดไม้ (ไทย): {hit_time}\n"
+                f"💰 พอร์ตจำลอง: ${prev_balance:.2f} → ${current_balance:.2f} "
+                f"({net_pnl_usd:+.2f}$ | Fee -${fee_usd:.2f})\n"
+                f"📈 กำไร/ขาดทุนสะสม: {total_pnl_usd:+.2f}$ ({total_pnl_pct:+.2f}%)\n"
                 f"📊 สถิติสะสม: ชนะ {wins_now} / แพ้ {losses_now} (Win Rate: {wr:.1f}%)"
             )
             print("\n" + msg + "\n")
@@ -375,4 +454,5 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         "wins": int((df["status"] == "WIN").sum()),
         "losses": int((df["status"] == "LOSS").sum()),
         "pending": int((df["status"] == "PENDING").sum()),
+        "balance": round(current_balance, 2),
     }
