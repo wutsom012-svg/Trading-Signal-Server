@@ -78,7 +78,7 @@ on:
       scan_interval:
         description: "ความถี่โหมดสแกน (5m, 10m, 15m)"
         required: true
-        default: "15m"
+        default: "5m"
         type: choice
         options:
           - 5m
