@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from plugins.preprocessing import PreprocessingPlugin
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
+TH_TZ = timezone(timedelta(hours=7))
 
 
 class MarketContextPreprocessor(PreprocessingPlugin):
@@ -27,6 +29,19 @@ class MarketContextPreprocessor(PreprocessingPlugin):
                 val = market.get(key)
                 if isinstance(val, str) and val.strip():
                     return val.strip().upper()
+        return ""
+
+    def _extract_interval(self, market_data: dict[str, Any]) -> str:
+        for key in ("interval", "time_frame"):
+            val = market_data.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip().lower()
+        market = market_data.get("market")
+        if isinstance(market, dict):
+            for key in ("current_time_frame", "interval", "time_frame"):
+                val = market.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip().lower()
         return ""
 
     def _detect_current_tags(self, market_data: dict[str, Any]) -> tuple[str, str]:
@@ -50,7 +65,25 @@ class MarketContextPreprocessor(PreprocessingPlugin):
                 pass
         return trend_tag, rsi_zone
 
-    def _load_similar_sl_lessons(self, symbol: str, market_data: dict[str, Any], top_k: int = 3) -> list[dict[str, Any]]:
+    def _is_recent_lesson(self, closed_at: Any, max_age_hours: int = 72) -> bool:
+        if not closed_at or str(closed_at).strip() in {"-", ""}:
+            return False
+        try:
+            dt = datetime.fromisoformat(str(closed_at).strip().replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(TH_TZ).replace(tzinfo=None)
+            now_th = datetime.now(TH_TZ).replace(tzinfo=None)
+            return (now_th - dt).total_seconds() <= max_age_hours * 3600
+        except Exception:
+            return False
+
+    def _load_similar_sl_lessons(
+        self,
+        symbol: str,
+        market_data: dict[str, Any],
+        top_k: int = 2,
+        max_age_hours: int = 72,
+    ) -> list[dict[str, Any]]:
         if not LESSONS_FILE.exists():
             return []
         try:
@@ -60,12 +93,19 @@ class MarketContextPreprocessor(PreprocessingPlugin):
         except Exception:
             return []
 
+        cur_interval = self._extract_interval(market_data)
         cur_trend, cur_rsi_zone = self._detect_current_tags(market_data)
         scored = []
         for idx, item in enumerate(lessons):
-            score = 0
-            if str(item.get("symbol", "")).upper() == symbol:
-                score += 4
+            if str(item.get("symbol", "")).upper() != symbol:
+                continue
+            if not self._is_recent_lesson(item.get("closed_at"), max_age_hours=max_age_hours):
+                continue
+
+            score = 4
+            item_tf = str(item.get("interval", "")).lower()
+            if cur_interval and item_tf == cur_interval:
+                score += 2
             if cur_trend != "unknown" and item.get("trend_tag") == cur_trend:
                 score += 2
             if item.get("rsi_zone") == cur_rsi_zone:
@@ -73,7 +113,7 @@ class MarketContextPreprocessor(PreprocessingPlugin):
             scored.append((score, idx, item))
 
         scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        top_items = [x[2] for x in scored[:top_k] if x[0] >= 4]
+        top_items = [x[2] for x in scored[:top_k] if x[0] >= 6]
         return [
             {
                 "closed_at": it.get("closed_at"),
@@ -178,7 +218,7 @@ class MarketContextPreprocessor(PreprocessingPlugin):
                 result["gold_macro"] = macro
                 result["macro_note"] = "DXY or US10Y rising sharply usually pressures Gold downward."
 
-        past_lessons = self._load_similar_sl_lessons(symbol, market_data, top_k=3)
+        past_lessons = self._load_similar_sl_lessons(symbol, market_data, top_k=2, max_age_hours=72)
         if past_lessons:
             result["past_sl_lessons"] = past_lessons
 
