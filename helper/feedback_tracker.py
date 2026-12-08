@@ -116,12 +116,32 @@ def _get_eval_candles(symbol: str, tf: str) -> pd.DataFrame:
     okx_df = _fetch_okx_df(symbol, tf)
     if okx_df is not None and not okx_df.empty:
         return okx_df
-    from crypto_data.getter import Config as GetterConfig, get_candles
-    GetterConfig.SYMBOL = symbol
-    GetterConfig.INTERVAL = tf
-    c_df = get_candles(interval=tf, limit=500)
-    c_df["time"] = pd.to_datetime(c_df["time"])
-    return c_df
+    try:
+        from crypto_data.getter import Config as GetterConfig, get_candles
+        GetterConfig.SYMBOL = symbol
+        GetterConfig.INTERVAL = tf
+        c_df = get_candles(interval=tf, limit=500)
+        c_df["time"] = pd.to_datetime(c_df["time"])
+        return c_df
+    except Exception:
+        fallback_df = _fetch_okx_df(symbol, "5m")
+        if fallback_df is not None and not fallback_df.empty:
+            return fallback_df
+        raise
+
+
+def _pick_precision_tf(symbol: str, tf: str, sig_time: pd.Timestamp) -> str:
+    """Use 1m/5m candles for crypto outcome tracking so mid-candle TP/SL hits are never skipped."""
+    sym = symbol.upper().strip()
+    if sym in {"XAUUSD", "GOLD", "GC=F"} or not sym.endswith("USDT"):
+        return tf
+    now_th = datetime.now(TH_TZ).replace(tzinfo=None)
+    age_mins = max(0.0, (now_th - sig_time.to_pydatetime()).total_seconds() / 60.0)
+    if age_mins <= 270:
+        return "1m"
+    if age_mins <= 1400:
+        return "5m"
+    return "15m" if tf == "10m" else tf
 
 
 def _record_sl_lesson(
@@ -169,19 +189,39 @@ def _record_sl_lesson(
             elif rsi_val <= 35:
                 rsi_zone = "oversold"
 
+        tf_key = tf.lower()
+        tight_sl_limit = {
+            "5m": 0.25,
+            "10m": 0.35,
+            "15m": 0.45,
+            "30m": 0.60,
+            "1h": 0.80,
+            "2h": 1.00,
+            "4h": 1.20,
+        }.get(tf_key, 0.45)
+        rapid_stop_mins = {
+            "5m": 5,
+            "10m": 10,
+            "15m": 15,
+            "30m": 20,
+            "1h": 30,
+            "2h": 45,
+            "4h": 60,
+        }.get(tf_key, 15)
+
         reasons = []
         if side == "up" and trend_tag == "below_ema20":
-            reasons.append("counter-trend UP below EMA20 (catching falling knife)")
+            reasons.append("UP below EMA20 needed stronger bounce/wick confirmation")
         elif side == "down" and trend_tag == "above_ema20":
-            reasons.append("counter-trend DOWN above EMA20")
-        if sl_dist_pct < 0.60:
-            reasons.append(f"tight SL ({sl_dist_pct}%) easily swept by noise")
-        if 0 <= dur_mins <= 15:
-            reasons.append(f"stopped out rapidly in {dur_mins}m (bad timing/momentum against entry)")
+            reasons.append("DOWN above EMA20 needed stronger rejection confirmation")
+        if sl_dist_pct < tight_sl_limit:
+            reasons.append(f"tight SL ({sl_dist_pct}% < {tight_sl_limit}% for {tf}) swept by noise")
+        if 0 <= dur_mins <= rapid_stop_mins:
+            reasons.append(f"stopped out rapidly in {dur_mins}m (momentum moved against entry)")
         if side == "up" and rsi_zone == "overbought":
-            reasons.append(f"chased UP at high RSI ({rsi_val})")
+            reasons.append(f"entered UP at high RSI ({rsi_val}) near exhaustion")
         elif side == "down" and rsi_zone == "oversold":
-            reasons.append(f"chased DOWN at low RSI ({rsi_val})")
+            reasons.append(f"entered DOWN at low RSI ({rsi_val}) near exhaustion")
         if not reasons:
             reasons.append("setup failed structure and hit SL")
 
@@ -256,15 +296,17 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 continue
             df.at[idx, "scenario"] = side
 
-        key = (sym, tf)
-        if key not in candle_cache:
+        eval_tf = _pick_precision_tf(sym, tf, sig_time)
+        eval_key = (sym, eval_tf)
+        if eval_key not in candle_cache:
             try:
-                candle_cache[key] = _get_eval_candles(sym, tf)
+                candle_cache[eval_key] = _get_eval_candles(sym, eval_tf)
             except Exception:
                 continue
 
-        c_df = candle_cache[key]
-        future_bars = c_df[c_df["time"] >= sig_time]
+        eval_df = candle_cache[eval_key]
+        start_time = sig_time.ceil("min") if eval_tf == "1m" else sig_time
+        future_bars = eval_df[eval_df["time"] >= start_time]
 
         outcome, hit_time, pnl_pct = None, "-", 0.0
         for _, bar in future_bars.iterrows():
@@ -291,7 +333,13 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             new_closed_count += 1
 
             if outcome == "LOSS":
-                _record_sl_lesson(ref_id, sym, tf, side, entry, sl, pnl_pct, sig_time, hit_time, c_df)
+                tf_key = (sym, tf)
+                if tf_key not in candle_cache:
+                    try:
+                        candle_cache[tf_key] = _get_eval_candles(sym, tf)
+                    except Exception:
+                        candle_cache[tf_key] = eval_df
+                _record_sl_lesson(ref_id, sym, tf, side, entry, sl, pnl_pct, sig_time, hit_time, candle_cache[tf_key])
 
             chart_rel = str(row.get("chart_path", ""))
             chart_full = BASE_DIR / chart_rel if chart_rel else None
