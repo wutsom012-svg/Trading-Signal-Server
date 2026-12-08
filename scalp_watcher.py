@@ -30,6 +30,11 @@ def load_env_file() -> dict:
 
 def detect_real_keys(explicit_key: str | None = None):
     env_vars = load_env_file()
+    ds_pool = [
+        explicit_key or "",
+        env_vars.get("DEEPSEEK_API_KEYS", ""),
+        env_vars.get("DEEPSEEK_API_KEY", ""),
+    ]
     raw_pool = [
         explicit_key or "",
         env_vars.get("GOOGLE_API_KEYS", ""),
@@ -38,7 +43,12 @@ def detect_real_keys(explicit_key: str | None = None):
         env_vars.get("OPENROUTER_API_KEYS", ""),
         env_vars.get("OPENROUTER_API_KEY", ""),
     ]
-    or_keys, gg_keys = [], []
+    ds_keys, or_keys, gg_keys = [], [], []
+    for block in ds_pool:
+        for k in block.split(","):
+            k = k.strip()
+            if k.startswith("sk-") and not k.startswith("sk-or-") and k not in ds_keys:
+                ds_keys.append(k)
     for block in raw_pool:
         for k in block.split(","):
             k = k.strip()
@@ -46,13 +56,18 @@ def detect_real_keys(explicit_key: str | None = None):
                 or_keys.append(k)
             elif k.startswith(("AIza", "AQ.")) and k not in gg_keys:
                 gg_keys.append(k)
-    return or_keys, gg_keys
+    return ds_keys, or_keys, gg_keys
 
 
 def resolve_provider_and_model(preferred_provider: str, preferred_model: str | None, explicit_key: str | None):
-    or_keys, gg_keys = detect_real_keys(explicit_key)
+    ds_keys, or_keys, gg_keys = detect_real_keys(explicit_key)
     env_vars = load_env_file()
     rot_mode = env_vars.get("ROTATION_MODE", "gemini_first").strip().lower()
+    is_ds_model = bool(preferred_model and "/" not in preferred_model and "deepseek" in preferred_model.lower())
+
+    if preferred_provider == "deepseek" and ds_keys:
+        model = preferred_model or env_vars.get("DEEPSEEK_MODEL", "deepseek-flash")
+        return "deepseek", ds_keys[0], model, f"โหมดบังคับ DeepSeek ({len(ds_keys)} คีย์)"
 
     if preferred_provider == "openrouter" and or_keys:
         model = preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")
@@ -64,17 +79,25 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
             model = "gemini-flash-lite-latest"
         return "google", gg_keys[0], model, f"โหมดบังคับ Google AI Studio ({len(gg_keys)} คีย์)"
 
+    summary = f"DS:{len(ds_keys)} / Gemini:{len(gg_keys)} / OR:{len(or_keys)}"
+
+    if (is_ds_model or rot_mode == "deepseek_first") and ds_keys:
+        model = preferred_model or env_vars.get("DEEPSEEK_MODEL", "deepseek-flash")
+        return "auto", ds_keys[0], model, f"Auto Rotation (deepseek_first | {summary})"
     if rot_mode == "openrouter_first" and or_keys:
         model = preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")
-        return "auto", or_keys[0], model, f"Auto Rotation ({rot_mode} | Gemini:{len(gg_keys)} / OR:{len(or_keys)})"
+        return "auto", or_keys[0], model, f"Auto Rotation ({rot_mode} | {summary})"
     if gg_keys:
         model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-flash-lite-latest")
         if "/" in model and not model.startswith("models/"):
             model = "gemini-flash-lite-latest"
-        return "auto", gg_keys[0], model, f"Auto Rotation ({rot_mode} | Gemini:{len(gg_keys)} / OR:{len(or_keys)})"
+        return "auto", gg_keys[0], model, f"Auto Rotation ({rot_mode} | {summary})"
     if or_keys:
         model = preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")
         return "auto", or_keys[0], model, f"Auto Rotation (OpenRouter:{len(or_keys)})"
+    if ds_keys:
+        model = preferred_model or env_vars.get("DEEPSEEK_MODEL", "deepseek-flash")
+        return "auto", ds_keys[0], model, f"Auto Rotation (DeepSeek:{len(ds_keys)})"
 
     return "auto", "", "gemini-flash-lite-latest", "ไม่พบคีย์ใน .env"
 
@@ -184,6 +207,8 @@ def invoke_scalp(args, symbol: str, active_provider: str, active_model: str) -> 
     if args.api_key:
         if args.api_key.startswith("sk-or-"):
             env["OPENROUTER_API_KEYS"] = args.api_key
+        elif args.api_key.startswith("sk-"):
+            env["DEEPSEEK_API_KEYS"] = args.api_key
         else:
             env["GOOGLE_API_KEYS"] = args.api_key
 
@@ -226,14 +251,14 @@ def main():
     parser.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT"])
     parser.add_argument("--interval", default="5m", choices=["5m", "10m", "15m"])
     parser.add_argument("--higher-tf", nargs="+", default=["15m", "1h"])
-    parser.add_argument("--provider", default="auto", choices=["auto", "google", "openrouter"])
+    parser.add_argument("--provider", default="auto", choices=["auto", "deepseek", "google", "openrouter"])
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--skill", default="sniper_momentum", choices=["sniper_momentum", "risk_first", "market_structure", "default"])
     parser.add_argument("--wick-ratio", type=float, default=2.2)
     parser.add_argument("--spike-mult", type=float, default=1.35)
     parser.add_argument("--conf", type=float, default=0.55)
-    parser.add_argument("--gain", type=float, default=0.50)
+    parser.add_argument("--gain", type=float, default=0.40)
     parser.add_argument("--cooldown", type=int, default=20)
     parser.add_argument("--quant", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
