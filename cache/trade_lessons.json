@@ -96,5 +96,33 @@
     "rsi_at_entry": 42.4,
     "rsi_zone": "neutral",
     "lesson": "setup failed structure and hit SL"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_040110",
+    "closed_at": "2026-12-10 04:40:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "up",
+    "pnl_pct": -0.62,
+    "sl_dist_pct": 0.62,
+    "duration_mins": 38,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 60.7,
+    "rsi_zone": "neutral",
+    "lesson": "setup failed structure and hit SL"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_043559",
+    "closed_at": "2026-12-10 04:40:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "up",
+    "pnl_pct": -0.45,
+    "sl_dist_pct": 0.45,
+    "duration_mins": 4,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 75.4,
+    "rsi_zone": "overbought",
+    "lesson": "stopped out rapidly in 4m (momentum moved against entry); entered UP at high RSI (75.4) near exhaustion"
   }
 ]
