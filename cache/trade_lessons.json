@@ -68,5 +68,19 @@
     "rsi_at_entry": 55.3,
     "rsi_zone": "neutral",
     "lesson": "setup failed structure and hit SL"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_023551",
+    "closed_at": "2026-12-10 02:38:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "pnl_pct": -0.71,
+    "sl_dist_pct": 0.71,
+    "duration_mins": 2,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 30.7,
+    "rsi_zone": "oversold",
+    "lesson": "stopped out rapidly in 2m (momentum moved against entry); entered DOWN at low RSI (30.7) near exhaustion"
   }
 ]
