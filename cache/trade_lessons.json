@@ -1,0 +1,30 @@
+[
+  {
+    "ref_id": "REF-SCALP-5M-20261209_183103",
+    "closed_at": "2026-12-09 19:26:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "pnl_pct": -0.34,
+    "sl_dist_pct": 0.34,
+    "duration_mins": 54,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 47.6,
+    "rsi_zone": "neutral",
+    "lesson": "DOWN above EMA20 needed stronger rejection confirmation"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261209_184552",
+    "closed_at": "2026-12-09 19:14:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "pnl_pct": -0.3,
+    "sl_dist_pct": 0.3,
+    "duration_mins": 28,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 35.9,
+    "rsi_zone": "neutral",
+    "lesson": "setup failed structure and hit SL"
+  }
+]
