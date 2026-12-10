@@ -2,9 +2,12 @@ name: Feedback Winrate Bot
 
 on:
   workflow_dispatch:
-  # ปิด schedule ของ GitHub เพราะใช้ cron-job.org ปลุกแทนแล้ว
-  # schedule:
-  #   - cron: "*/5 * * * *"
+    inputs:
+      send_report:
+        description: "ส่งไฟล์สรุป ai_review_report.txt เข้าห้อง Telegram Winrate รอบนี้เลยไหม?"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -29,6 +32,7 @@ jobs:
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_REPORT_TXT: ${{ github.event.inputs.send_report == 'true' && 'true' || 'false' }}
         run: |
           python feedback_bot.py --mode once
           python launcher/check_winrate.py
