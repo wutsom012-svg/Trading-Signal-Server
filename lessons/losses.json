@@ -1,0 +1,23 @@
+[
+  {
+    "ref_id": "REF-SCALP-5M-20261210_090558",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-10 09:18:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 48932.6,
+    "tp": 48500.0,
+    "sl": 49200.0,
+    "pnl_pct": -0.55,
+    "pnl_usd": -2.49,
+    "tp_dist_pct": 0.88,
+    "sl_dist_pct": 0.55,
+    "rr": 1.6,
+    "duration_mins": 12,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 17.2,
+    "rsi_zone": "oversold",
+    "lesson": "entered DOWN at oversold RSI (17.2)"
+  }
+]
