@@ -1,5 +1,13 @@
 name: Feedback Winrate Bot
 
+env:
+  # --- ตั้งค่าให้ตรงกับ trading_signal_bot.yml ---
+  PORTFOLIO_USDT: "100"
+  RISK_PCT: "2.0"
+  TRADE_LEVERAGE: "5"
+  PAPER_FEE_PCT: "0.10"
+  GOLD_FEE_PCT: "0.04"
+
 on:
   workflow_dispatch:
     inputs:
@@ -32,6 +40,11 @@ jobs:
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PORTFOLIO_USDT: ${{ env.PORTFOLIO_USDT }}
+          RISK_PCT: ${{ env.RISK_PCT }}
+          TRADE_LEVERAGE: ${{ env.TRADE_LEVERAGE }}
+          PAPER_FEE_PCT: ${{ env.PAPER_FEE_PCT }}
+          GOLD_FEE_PCT: ${{ env.GOLD_FEE_PCT }}
           SEND_REPORT_TXT: ${{ github.event.inputs.send_report == 'true' && 'true' || 'false' }}
         run: |
           python feedback_bot.py --mode once
