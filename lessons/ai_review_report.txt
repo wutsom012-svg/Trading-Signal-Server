@@ -1,16 +1,16 @@
 ============================================================
-TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 14:17:41 TH)
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 14:34:45 TH)
 ============================================================
-Total Closed Trades : 8 (WIN: 5 | LOSS: 3 | Win Rate: 62.5%)
-Paper Portfolio     : $100.00 -> $102.50 (+2.50$ / +2.50%)
-Total Fees Paid     : -$3.47
+Total Closed Trades : 9 (WIN: 6 | LOSS: 3 | Win Rate: 66.7%)
+Paper Portfolio     : $100.00 -> $102.76 (+2.76$ / +2.76%)
+Total Fees Paid     : -$3.97
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 5W / 3L (WR: 62.5%) | Net PnL: +5.67$
+  DOWN: 6W / 3L (WR: 66.7%) | Net PnL: +8.02$
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 5) ---
-  + [3x] trend-aligned with EMA20
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 6) ---
+  + [4x] trend-aligned with EMA20
   + [2x] strong RR (1.71)
   + [2x] clean counter-EMA bounce/fade
   + [1x] fast TP hit in 10m
@@ -21,6 +21,7 @@ Total Fees Paid     : -$3.47
     • REF-SCALP-5M-20261210_102557 | DOWN | +0.85% (+2.68$) | RR 1.49 | 44m | above_ema20 | RSI:47.1 | clean counter-EMA bounce/fade
     • REF-SCALP-5M-20261210_093122 | DOWN | +0.84% (+3.16$) | RR 1.71 | 178m | below_ema20 | RSI:34.4 | trend-aligned with EMA20; strong RR (1.71)
     • REF-SCALP-5M-20261210_130109 | DOWN | +0.52% (+2.09$) | RR 1.68 | 75m | above_ema20 | RSI:41.3 | clean counter-EMA bounce/fade; strong RR (1.68)
+    • REF-SCALP-5M-20261210_120101 | DOWN | +0.57% (+2.35$) | RR 1.58 | 135m | below_ema20 | RSI:44.9 | trend-aligned with EMA20; strong RR (1.58)
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 3) ---
   - [1x] entered DOWN at oversold RSI (17.2)
