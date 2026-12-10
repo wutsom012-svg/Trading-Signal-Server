@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
 LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
+SCALP_STATE_FILE = BASE_DIR / "cache" / "scalp_state.json"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
 LOSSES_FILE = LESSONS_DIR / "losses.json"
@@ -44,6 +45,43 @@ def _safe_load_json_list(path: Path) -> list:
         return data if isinstance(data, list) else []
     except Exception:
         return []
+
+
+def _reset_scalp_cooldown(symbol: str):
+    """Clear cooldown in cache/scalp_state.json for a symbol after a WIN so the bot can catch the next setup immediately."""
+    if not SCALP_STATE_FILE.exists():
+        return
+    try:
+        raw = SCALP_STATE_FILE.read_text(encoding="utf-8").strip()
+        if not raw:
+            return
+        state = json.loads(raw)
+        if not isinstance(state, dict):
+            return
+
+        sym_upper = symbol.upper().strip()
+        changed = False
+
+        # Remove top-level keys matching the symbol (e.g. "BTCUSDT", "BTCUSDT_5m")
+        for k in list(state.keys()):
+            if sym_upper in str(k).upper():
+                del state[k]
+                changed = True
+
+        # Also check common nested dicts (e.g. "cooldowns", "last_signals", "symbols")
+        for container_key in ("cooldowns", "last_signals", "symbols", "last_sent", "state"):
+            sub = state.get(container_key)
+            if isinstance(sub, dict):
+                for k in list(sub.keys()):
+                    if sym_upper in str(k).upper():
+                        del sub[k]
+                        changed = True
+
+        if changed:
+            SCALP_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"⚡ ปลดล็อก Cooldown ของ {sym_upper} เรียบร้อย (ไม้ล่าสุดชน TP)")
+    except Exception as e:
+        print(f"⚠️ ปลดล็อก Cooldown ไม่สำเร็จ: {e}")
 
 
 def _get_paper_config() -> tuple[float, float, float, float]:
@@ -544,6 +582,10 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "fee_usd"] = round(fee_usd, 2)
             df.at[idx, "balance_after"] = round(current_balance, 2)
             new_closed_count += 1
+
+            # Smart Cooldown: unlock immediately on WIN, keep cooldown on LOSS
+            if outcome == "WIN":
+                _reset_scalp_cooldown(sym)
 
             tf_key = (sym, tf)
             if tf_key not in candle_cache:
