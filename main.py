@@ -718,7 +718,7 @@ def resolve_pending_live_signals(symbol: str, df: Any) -> None:
 
 
 # Function: maybe_send_signal
-def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: str) -> None:
+def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: str, market_info: Any = None) -> None:
     """Send a validated signal to Telegram when it meets the configured thresholds."""
     # store signal for ML dataset (live mode) before deciding to send
     try:
@@ -912,8 +912,6 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
 
                 res = winning_response(responses) or res
                 print(f"Vote signals {signal_history[symbol]} for {Config.SYMBOL}, proceeding...")
-                plot_data(res["target_price"], res["stop_loss"], res["expected_time"], basic_interval, symbol)
-                print("✔ Chart image saved!")
 
                 try:
                     res |= calculate_ratios(res)
@@ -924,7 +922,27 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
 
                 if hasattr(df, "iloc") and len(df):
                     res["signal_time"] = str(df.iloc[-1].get("time", ""))
-                maybe_send_signal(args, res, symbol)
+
+                # --- HARD VETO GATE (Python-enforced BEFORE chart plotting/sending) ---
+                try:
+                    from helper.risk_guard import post_ai_veto
+                    veto_ok, veto_reasons, _ = post_ai_veto(
+                        symbol, basic_interval, res, df, snapshot=snapshot, payload=payload
+                    )
+                    if not veto_ok:
+                        print(f"🛑 [POST-AI HARD VETO] ปัดตก {symbol} ({basic_interval}): {' | '.join(veto_reasons)}")
+                        continue
+                except Exception as veto_exc:
+                    print(f"⚠️ RiskGuard check warning: {veto_exc}")
+
+                if float(res.get("confidence", 0) or 0) < args.confidence_threshold or float(res.get("gain_ratio", 0) or 0) < args.gain_ratio_threshold:
+                    print("📊 Signal below thresholds:")
+                    print(res)
+                    continue
+
+                plot_data(res["target_price"], res["stop_loss"], res["expected_time"], basic_interval, symbol)
+                print("✔ Chart image saved!")
+                maybe_send_signal(args, res, symbol, market_info=market_info)
     except Exception as exc:
         print(f"error {exc}")
 

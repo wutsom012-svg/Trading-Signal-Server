@@ -12,6 +12,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
 LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
 SCALP_STATE_FILE = BASE_DIR / "cache" / "scalp_state.json"
+HYBRID_STATE_FILE = BASE_DIR / "cache" / "hybrid_state.json"
+TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
 LOSSES_FILE = LESSONS_DIR / "losses.json"
@@ -47,44 +49,42 @@ def _safe_load_json_list(path: Path) -> list:
         return []
 
 
-def _reset_scalp_cooldown(symbol: str):
-    """Clear cooldown in cache/scalp_state.json for a symbol after a WIN so the bot can catch the next setup immediately."""
-    if not SCALP_STATE_FILE.exists():
-        return
-    try:
-        raw = SCALP_STATE_FILE.read_text(encoding="utf-8").strip()
-        if not raw:
-            return
-        state = json.loads(raw)
-        if not isinstance(state, dict):
-            return
+def _reset_symbol_cooldown(symbol: str):
+    """Fixed Smart Cooldown: clear last_sent_ts in both scalp_state.json & hybrid_state.json after a WIN."""
+    sym_upper = symbol.upper().strip()
+    for state_file in (SCALP_STATE_FILE, HYBRID_STATE_FILE):
+        if not state_file.exists():
+            continue
+        try:
+            raw = state_file.read_text(encoding="utf-8").strip()
+            if not raw:
+                continue
+            state = json.loads(raw)
+            if not isinstance(state, dict):
+                continue
 
-        sym_upper = symbol.upper().strip()
-        changed = False
+            changed = False
+            for k in list(state.keys()):
+                if sym_upper in str(k).upper():
+                    del state[k]
+                    changed = True
 
-        # Remove top-level keys matching the symbol (e.g. "BTCUSDT", "BTCUSDT_5m")
-        for k in list(state.keys()):
-            if sym_upper in str(k).upper():
-                del state[k]
-                changed = True
+            for container_key in ("last_sent_ts", "cooldowns", "last_signals", "symbols", "last_sent", "state"):
+                sub = state.get(container_key)
+                if isinstance(sub, dict):
+                    for k in list(sub.keys()):
+                        if sym_upper in str(k).upper():
+                            del sub[k]
+                            changed = True
 
-        # Also check common nested dicts (e.g. "cooldowns", "last_signals", "symbols")
-        for container_key in ("cooldowns", "last_signals", "symbols", "last_sent", "state"):
-            sub = state.get(container_key)
-            if isinstance(sub, dict):
-                for k in list(sub.keys()):
-                    if sym_upper in str(k).upper():
-                        del sub[k]
-                        changed = True
-
-        if changed:
-            SCALP_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"⚡ ปลดล็อก Cooldown ของ {sym_upper} เรียบร้อย (ไม้ล่าสุดชน TP)")
-    except Exception as e:
-        print(f"⚠️ ปลดล็อก Cooldown ไม่สำเร็จ: {e}")
+            if changed:
+                state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"⚡ ปลดล็อก Cooldown ({state_file.name}) ของ {sym_upper} เรียบร้อย (ไม้ล่าสุดชน TP)")
+        except Exception as e:
+            print(f"⚠️ ปลดล็อก Cooldown ({state_file.name}) ไม่สำเร็จ: {e}")
 
 
-def _get_paper_config() -> tuple[float, float, float, float]:
+def _get_paper_config(symbol: str = "") -> tuple[float, float, float, float]:
     """Return (start_balance, risk_pct, leverage, round_trip_fee_pct)."""
     env = _load_env_vars()
     try:
@@ -99,10 +99,15 @@ def _get_paper_config() -> tuple[float, float, float, float]:
         leverage = float(env.get("TRADE_LEVERAGE", 5.0))
     except (TypeError, ValueError):
         leverage = 5.0
+
+    is_gold = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F"}
     try:
-        round_trip_fee_pct = float(env.get("PAPER_FEE_PCT", 0.10))  # 0.05% open + 0.05% close
+        if is_gold:
+            round_trip_fee_pct = float(env.get("GOLD_FEE_PCT", 0.04))
+        else:
+            round_trip_fee_pct = float(env.get("PAPER_FEE_PCT", 0.10))
     except (TypeError, ValueError):
-        round_trip_fee_pct = 0.10
+        round_trip_fee_pct = 0.04 if is_gold else 0.10
     return start_balance, risk_pct, leverage, round_trip_fee_pct
 
 
@@ -261,12 +266,15 @@ def _get_eval_candles(symbol: str, tf: str) -> pd.DataFrame:
 
 
 def _pick_precision_tf(symbol: str, tf: str, sig_time: pd.Timestamp) -> str:
-    """Use 1m/5m candles for crypto outcome tracking so mid-candle TP/SL hits are never skipped."""
+    """Use higher-resolution candles so mid-candle TP/SL hits are evaluated accurately."""
     sym = symbol.upper().strip()
-    if sym in {"XAUUSD", "GOLD", "GC=F"} or not sym.endswith("USDT"):
-        return tf
     now_th = datetime.now(TH_TZ).replace(tzinfo=None)
     age_mins = max(0.0, (now_th - sig_time.to_pydatetime()).total_seconds() / 60.0)
+    if sym in {"XAUUSD", "GOLD", "GC=F"}:
+        # Use 15m Yahoo candles for Gold 1h trades under 25 days old
+        return "15m" if (tf.lower() in {"1h", "4h"} and age_mins <= 36000) else tf
+    if not sym.endswith("USDT"):
+        return tf
     if age_mins <= 270:
         return "1m"
     if age_mins <= 1400:
@@ -288,8 +296,8 @@ def _record_trade_case(
     sig_time: pd.Timestamp,
     hit_time: str,
     c_df: pd.DataFrame,
+    be_would_save: bool = False,
 ):
-    """Save WIN strengths into lessons/wins.json and LOSS lessons into lessons/losses.json + cache/trade_lessons.json."""
     try:
         sl_dist_pct = round(abs(entry - sl) / entry * 100.0, 2) if entry else 0.0
         tp_dist_pct = round(abs(tp - entry) / entry * 100.0, 2) if entry else 0.0
@@ -319,8 +327,8 @@ def _record_trade_case(
                 rsi_zone = "oversold"
 
         tf_key = tf.lower()
-        tight_sl_limit = {"5m": 0.25, "10m": 0.35, "15m": 0.45, "30m": 0.60, "1h": 0.80, "2h": 1.00, "4h": 1.20}.get(tf_key, 0.45)
-        rapid_stop_mins = {"5m": 5, "10m": 10, "15m": 15, "30m": 20, "1h": 30, "2h": 45, "4h": 60}.get(tf_key, 15)
+        tight_sl_limit = {"5m": 0.35, "15m": 0.70, "1h": 0.85}.get(tf_key, 0.50)
+        rapid_stop_mins = {"5m": 5, "15m": 15, "1h": 30}.get(tf_key, 15)
 
         notes = []
         if outcome == "WIN":
@@ -328,10 +336,10 @@ def _record_trade_case(
                 notes.append("trend-aligned with EMA20")
             else:
                 notes.append("clean counter-EMA bounce/fade")
-            if rr >= 1.5:
+            if rr >= 1.6:
                 notes.append(f"strong RR ({rr})")
-            if 0 <= dur_mins <= 30:
-                notes.append(f"fast TP hit in {dur_mins}m")
+            if 0 <= dur_mins <= 60:
+                notes.append(f"clean TP hit in {dur_mins}m")
             if not notes:
                 notes.append("clean structure hit TP")
         else:
@@ -340,13 +348,15 @@ def _record_trade_case(
             elif side == "down" and trend_tag == "above_ema20":
                 notes.append("DOWN above EMA20 (counter-trend)")
             if sl_dist_pct < tight_sl_limit:
-                notes.append(f"tight SL ({sl_dist_pct}% < {tight_sl_limit}%) swept by noise")
+                notes.append(f"tight SL ({sl_dist_pct}% < {tight_sl_limit}%)")
             if 0 <= dur_mins <= rapid_stop_mins:
                 notes.append(f"stopped out rapidly in {dur_mins}m")
             if side == "up" and rsi_zone == "overbought":
                 notes.append(f"entered UP at overbought RSI ({rsi_val})")
             elif side == "down" and rsi_zone == "oversold":
                 notes.append(f"entered DOWN at oversold RSI ({rsi_val})")
+            if be_would_save:
+                notes.append("reached >=55% TP before reversing (Breakeven would save)")
             if not notes:
                 notes.append("setup failed structure and hit SL")
 
@@ -369,6 +379,7 @@ def _record_trade_case(
             "trend_tag": trend_tag,
             "rsi_at_entry": rsi_val,
             "rsi_zone": rsi_zone,
+            "be_would_save": be_would_save,
             "lesson": "; ".join(notes),
         }
 
@@ -385,15 +396,79 @@ def _record_trade_case(
                 old_lessons.append(case_obj)
                 LESSONS_FILE.parent.mkdir(parents=True, exist_ok=True)
                 LESSONS_FILE.write_text(json.dumps(old_lessons[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"🧠 บันทึกบทเรียน LOSS ({ref_id}) ลง lessons/losses.json และ cache/trade_lessons.json เรียบร้อย")
+            print(f"🧠 บันทึกบทเรียน LOSS ({ref_id}) เรียบร้อย")
         else:
-            print(f"🌟 บันทึกจุดแข็ง WIN ({ref_id}) ลง lessons/wins.json เรียบร้อย")
+            print(f"🌟 บันทึกจุดแข็ง WIN ({ref_id}) เรียบร้อย")
     except Exception as e:
         print(f"⚠️ บันทึกเคส {outcome} ไม่สำเร็จ: {e}")
 
 
+def _duckdb_analytics_lines(closed_df: pd.DataFrame) -> list[str]:
+    """Run DuckDB in-memory SQL over closed trades + Shadow Veto telemetry (zero Git binary bloat)."""
+    lines = []
+    try:
+        import duckdb
+        con = duckdb.connect(":memory:")
+
+        if not closed_df.empty:
+            num_df = pd.DataFrame({
+                "hour_th": pd.to_datetime(closed_df["timestamp"], errors="coerce").dt.hour.fillna(-1).astype("int64"),
+                "pnl_usd": pd.to_numeric(closed_df["pnl_usd"], errors="coerce").fillna(0.0).astype("float64"),
+                "is_win": (closed_df["status"].astype(str).str.upper() == "WIN").astype("int64"),
+            })
+            con.register("t", num_df)
+            bad_h = con.execute("""
+                SELECT hour_th, COUNT(*) AS n, ROUND(AVG(is_win)*100, 1) AS wr, ROUND(SUM(pnl_usd), 2) AS net_usd
+                FROM t
+                WHERE hour_th >= 0
+                GROUP BY hour_th
+                HAVING COUNT(*) >= 2 AND SUM(pnl_usd) < 0
+                ORDER BY net_usd ASC
+                LIMIT 5
+            """).df()
+            lines.append("--- DUCKDB HOURLY LEAKAGE (TH TIME) ---")
+            if not bad_h.empty:
+                for _, r in bad_h.iterrows():
+                    lines.append(f"  • {int(r.hour_th):02d}:00 TH | {int(r.n)} trades | WR: {r.wr}% | Net: {r.net_usd:+.2f}$")
+            else:
+                lines.append("  (No recurring bleeding hours detected yet)")
+
+        # Shadow Veto audit from JSONL telemetry
+        if TELEMETRY_FILE.exists():
+            veto_reasons = Counter()
+            shadow_cnt = 0
+            live_cnt = 0
+            for raw_line in TELEMETRY_FILE.read_text(encoding="utf-8").splitlines():
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                try:
+                    rec = json.loads(raw_line)
+                    et = rec.get("event_type", "")
+                    if et == "SHADOW_VETO":
+                        shadow_cnt += 1
+                        for part in str(rec.get("veto_reasons", "")).split("|"):
+                            part = part.strip()
+                            if part:
+                                veto_reasons[part.split("(")[0].strip()] += 1
+                    elif et == "LIVE_TRADE":
+                        live_cnt += 1
+                except Exception:
+                    continue
+            lines.append("")
+            lines.append(f"--- VETO-FIRST SHADOW AUDIT (Blocked: {shadow_cnt} | Approved Live: {live_cnt}) ---")
+            if veto_reasons:
+                for k, v in veto_reasons.most_common(6):
+                    lines.append(f"  🛡️ [{v}x] {k}")
+            else:
+                lines.append("  (No vetoed signals recorded yet)")
+    except Exception as e:
+        lines.append(f"--- DUCKDB ANALYTICS: skipped ({e}) ---")
+    return lines
+
+
 def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_balance: float) -> Path | None:
-    """Build a structured .txt report combining stats, wins.json, and losses.json for high-level AI prompt tuning."""
+    """Build structured .txt report with QuantStats metrics, DuckDB SQL, Breakeven audit, and wins/losses."""
     try:
         LESSONS_DIR.mkdir(parents=True, exist_ok=True)
         wins_list = _safe_load_json_list(WINS_FILE)
@@ -408,17 +483,53 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         net_usd = current_balance - start_balance
         net_pct = (net_usd / start_balance * 100.0) if start_balance > 0 else 0.0
 
+        # QuantStats-style Metrics (Profit Factor, Payoff Ratio, Max DD, Half-Kelly)
+        pnl_series = pd.to_numeric(closed_df["pnl_usd"], errors="coerce").fillna(0.0)
+        gross_win = float(pnl_series[pnl_series > 0].sum())
+        gross_loss = float(pnl_series[pnl_series < 0].abs().sum())
+        profit_factor = round(gross_win / gross_loss, 2) if gross_loss > 0 else (9.99 if gross_win > 0 else 0.0)
+        avg_win = float(pnl_series[pnl_series > 0].mean()) if (pnl_series > 0).any() else 0.0
+        avg_loss = float(pnl_series[pnl_series < 0].abs().mean()) if (pnl_series < 0).any() else 0.0
+        payoff_ratio = round(avg_win / avg_loss, 2) if avg_loss > 0 else 0.0
+        wr_dec = (wins_n / total_n) if total_n > 0 else 0.0
+        kelly = max(0.0, wr_dec - ((1.0 - wr_dec) / payoff_ratio)) if payoff_ratio > 0 else 0.0
+        half_kelly_pct = round(kelly * 50.0, 2)
+
+        bal_series = pd.to_numeric(closed_df["balance_after"], errors="coerce").dropna()
+        if not bal_series.empty:
+            eq = pd.concat([pd.Series([start_balance]), bal_series], ignore_index=True)
+            peak = eq.cummax()
+            max_dd_pct = round(float(((peak - eq) / peak * 100.0).max()), 2)
+        else:
+            max_dd_pct = 0.0
+
+        be_saved_cnt = sum(1 for item in losses_list if item.get("be_would_save"))
+
         now_str = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S TH")
         lines = [
             "============================================================",
-            f"TRADING BOT AI REVIEW REPORT (Updated: {now_str})",
+            f"TRADING BOT V2 AI REVIEW REPORT (Updated: {now_str})",
             "============================================================",
             f"Total Closed Trades : {total_n} (WIN: {wins_n} | LOSS: {losses_n} | Win Rate: {wr:.1f}%)",
             f"Paper Portfolio     : ${start_balance:.2f} -> ${current_balance:.2f} ({net_usd:+.2f}$ / {net_pct:+.2f}%)",
             f"Total Fees Paid     : -${total_fee:.2f}",
+            f"QuantStats Metrics  : Profit Factor {profit_factor} | Payoff {payoff_ratio} | MaxDD {max_dd_pct}% | Half-Kelly {half_kelly_pct}%",
+            f"Breakeven Audit     : {be_saved_cnt} LOSS trade(s) reached >=55% TP before reversing",
             "",
+            "--- PERFORMANCE BY SYMBOL & TIMEFRAME ---",
         ]
 
+        if not closed_df.empty:
+            for (sym, tf), sub in closed_df.groupby(["symbol", "interval"]):
+                sw = int((sub["status"] == "WIN").sum())
+                sl = int((sub["status"] == "LOSS").sum())
+                st = sw + sl
+                swr = (sw / st * 100.0) if st > 0 else 0.0
+                spnl = float(pd.to_numeric(sub["pnl_usd"], errors="coerce").fillna(0).sum())
+                sfee = float(pd.to_numeric(sub["fee_usd"], errors="coerce").fillna(0).sum())
+                lines.append(f"  {str(sym):8s} ({str(tf):3s}): {sw}W / {sl}L (WR: {swr:.1f}%) | Net: {spnl:+.2f}$ | Fee: -${sfee:.2f}")
+
+        lines.append("")
         lines.append("--- PERFORMANCE BY SIDE ---")
         for s in ["UP", "DOWN"]:
             sub = closed_df[closed_df["scenario"].astype(str).str.upper() == s]
@@ -430,6 +541,9 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             lines.append(f"  {s:4s}: {sw}W / {sl}L (WR: {swr:.1f}%) | Net PnL: {spnl:+.2f}$")
 
         lines.append("")
+        lines.extend(_duckdb_analytics_lines(closed_df))
+
+        lines.append("")
         lines.append(f"--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: {len(wins_list)}) ---")
         if wins_list:
             win_reasons = Counter(r.strip() for item in wins_list for r in item.get("lesson", "").split(";") if r.strip())
@@ -438,9 +552,8 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             lines.append("  Recent 8 WIN Cases:")
             for item in wins_list[-8:]:
                 lines.append(
-                    f"    • {item.get('ref_id')} | {item.get('side','').upper()} | {item.get('pnl_pct'):+.2f}% "
-                    f"({item.get('pnl_usd'):+.2f}$) | RR {item.get('rr')} | {item.get('duration_mins')}m | "
-                    f"{item.get('trend_tag')} | RSI:{item.get('rsi_at_entry')} | {item.get('lesson')}"
+                    f"    • {item.get('ref_id')} | {item.get('symbol')} {item.get('interval')} {item.get('side','').upper()} | "
+                    f"{item.get('pnl_pct'):+.2f}% ({item.get('pnl_usd'):+.2f}$) | RR {item.get('rr')} | {item.get('duration_mins')}m | {item.get('lesson')}"
                 )
         else:
             lines.append("  (No WIN cases recorded yet)")
@@ -454,9 +567,8 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             lines.append("  Recent 10 LOSS Cases:")
             for item in losses_list[-10:]:
                 lines.append(
-                    f"    • {item.get('ref_id')} | {item.get('side','').upper()} | {item.get('pnl_pct'):+.2f}% "
-                    f"({item.get('pnl_usd'):+.2f}$) | SL:{item.get('sl_dist_pct')}% | {item.get('duration_mins')}m | "
-                    f"{item.get('trend_tag')} | RSI:{item.get('rsi_at_entry')} | {item.get('lesson')}"
+                    f"    • {item.get('ref_id')} | {item.get('symbol')} {item.get('interval')} {item.get('side','').upper()} | "
+                    f"{item.get('pnl_pct'):+.2f}% ({item.get('pnl_usd'):+.2f}$) | SL:{item.get('sl_dist_pct')}% | {item.get('duration_mins')}m | {item.get('lesson')}"
                 )
         else:
             lines.append("  (No LOSS cases recorded yet)")
@@ -465,8 +577,8 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             "",
             "============================================================",
             "PROMPT FOR GEMINI:",
-            "ช่วยวิเคราะห์รายงานผลการเทรดด้านบน (ทั้งจุดแข็งที่ควรทำซ้ำ และจุดพลาดที่โดน SL บ่อย)",
-            "แล้วเสนอวิธีปรับปรุงไฟล์ skills/sniper_momentum/instructions.txt และค่าพารามิเตอร์ใน .yml ให้ Win Rate และกำไรสุทธิหลังหัก Fee ดีขึ้น",
+            "ช่วยวิเคราะห์รายงาน V2 ด้านบน (QuantStats, DuckDB ชั่วโมงเลือดไหล, Shadow Veto Audit, และ Breakeven Audit)",
+            "แล้วเสนอวิธีปรับปรุง helper/risk_guard.py, instructions.txt และค่าใน .yml ให้ Profit Factor > 1.5 และ MaxDD ต่ำลง",
             "============================================================",
         ])
 
@@ -478,7 +590,7 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
 
 
 def check_and_feedback(notify_telegram: bool = True, override_token: str = "", override_chat_id: str = "") -> dict:
-    start_balance, risk_pct, leverage, round_trip_fee_pct = _get_paper_config()
+    start_balance, risk_pct, leverage, _ = _get_paper_config("")
 
     if not INDEX_CSV.exists():
         return {"checked": 0, "new_closed": 0, "wins": 0, "losses": 0, "pending": 0, "balance": round(start_balance, 2)}
@@ -512,7 +624,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             continue
 
         sym = str(row.get("symbol", "BTCUSDT")).upper()
-        tf = str(row.get("interval", "5m")).lower()
+        tf = str(row.get("interval", "15m")).lower()
         entry = float(row.get("entry_price", 0) or 0)
         tp = float(row.get("target_price", 0) or 0)
         sl = float(row.get("stop_loss", 0) or 0)
@@ -548,7 +660,10 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         start_time = sig_time.ceil("min") if eval_tf == "1m" else sig_time
         future_bars = eval_df[eval_df["time"] >= start_time]
 
+        be_trigger_price = entry + (tp - entry) * 0.55
+        reached_be_zone = False
         outcome, hit_time, pnl_pct = None, "-", 0.0
+
         for _, bar in future_bars.iterrows():
             high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
             if side == "up":
@@ -558,6 +673,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 if high_p >= tp:
                     outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
                     break
+                if high_p >= be_trigger_price:
+                    reached_be_zone = True
             elif side == "down":
                 if high_p >= sl:
                     outcome, pnl_pct, hit_time = "LOSS", ((entry - sl) / entry) * 100.0, b_time
@@ -565,11 +682,14 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 if low_p <= tp:
                     outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
                     break
+                if low_p <= be_trigger_price:
+                    reached_be_zone = True
 
         if outcome:
+            _, sym_risk_pct, sym_leverage, sym_fee_pct = _get_paper_config(sym)
             prev_balance = current_balance
             notional_usd, fee_usd, net_pnl_usd, new_balance = _simulate_trade_usd(
-                prev_balance, entry, sl, pnl_pct, risk_pct, leverage, round_trip_fee_pct
+                prev_balance, entry, sl, pnl_pct, sym_risk_pct, sym_leverage, sym_fee_pct
             )
             current_balance = new_balance
             total_pnl_usd = current_balance - start_balance
@@ -583,9 +703,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "balance_after"] = round(current_balance, 2)
             new_closed_count += 1
 
-            # Smart Cooldown: unlock immediately on WIN, keep cooldown on LOSS
+            # Fixed Smart Cooldown: unlock immediately on WIN in both scalp & hybrid states
             if outcome == "WIN":
-                _reset_scalp_cooldown(sym)
+                _reset_symbol_cooldown(sym)
 
             tf_key = (sym, tf)
             if tf_key not in candle_cache:
@@ -595,7 +715,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     candle_cache[tf_key] = eval_df
             _record_trade_case(
                 outcome, ref_id, sym, tf, side, entry, tp, sl,
-                pnl_pct, net_pnl_usd, sig_time, hit_time, candle_cache[tf_key]
+                pnl_pct, net_pnl_usd, sig_time, hit_time, candle_cache[tf_key],
+                be_would_save=(outcome == "LOSS" and reached_be_zone),
             )
 
             chart_rel = str(row.get("chart_path", ""))
@@ -610,11 +731,12 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
             icon = "✅" if outcome == "WIN" else "❌"
             result_th = "ชนะถึงเป้า TP" if outcome == "WIN" else "พลาดโดน SL"
+            be_note = "\n🛡️ (หมายเหตุ: วิ่งเกิน 55% TP แล้วกลับตัว)" if (outcome == "LOSS" and reached_be_zone) else ""
             msg = (
                 f"{icon} FEEDBACK ผลลัพธ์สัญญาณ\n"
                 f"🔖 รหัสอ้างอิง: {ref_id}\n"
                 f"🪙 คู่เทรด: {sym} ({tf}) | ฝั่ง {side.upper()}\n"
-                f"📌 ผลลัพธ์: {result_th} ({pnl_pct:+.2f}%)\n"
+                f"📌 ผลลัพธ์: {result_th} ({pnl_pct:+.2f}%){be_note}\n"
                 f"• Entry: {entry} | TP: {tp} | SL: {sl}\n"
                 f"⏰ เวลาปิดไม้ (ไทย): {hit_time}\n"
                 f"💰 พอร์ตจำลอง: ${prev_balance:.2f} → ${current_balance:.2f} "
@@ -637,7 +759,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         if report_path:
             send_feedback_document(
                 report_path,
-                caption=f"📄 รายงาน AI Review ล่าสุด (พอร์ตจำลอง ${current_balance:.2f}) โยนไฟล์นี้เข้า Gemini เพื่อจูน Prompt ได้เลยครับ",
+                caption=f"📄 รายงาน V2 AI Review ล่าสุด (พอร์ตจำลอง ${current_balance:.2f})",
                 override_token=override_token,
                 override_chat_id=override_chat_id,
             )

@@ -9,6 +9,7 @@ TH_TZ = timezone(timedelta(hours=7))
 BASE_DIR = Path(__file__).resolve().parent.parent
 CHARTS_ROOT = BASE_DIR / "charts"
 INDEX_CSV = CHARTS_ROOT / "chart_index.csv"
+LAST_APPROVED_FILE = BASE_DIR / "cache" / "last_approved_telemetry.json"
 HEADERS = [
     "ref_id", "record_id", "timestamp", "mode", "interval", "symbol",
     "scenario", "entry_price", "target_price", "stop_loss", "confidence",
@@ -118,6 +119,31 @@ def _stamp_reference_banner(img_path: Path, ref_id: str, mode: str, symbol: str,
         print(f"⚠️ ไม่สามารถประทับป้ายบนรูปได้: {e}")
 
 
+def _bind_live_telemetry(ref_id: str, mode: str, symbol: str, interval: str, meta: dict):
+    try:
+        from helper.risk_guard import log_telemetry
+        snap = {}
+        if LAST_APPROVED_FILE.exists():
+            raw = json.loads(LAST_APPROVED_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and str(raw.get("symbol", "")).upper() == symbol.upper():
+                snap = raw
+        snap.update({
+            "event_type": "LIVE_TRADE",
+            "ref_id": ref_id,
+            "mode": mode,
+            "symbol": symbol,
+            "interval": interval,
+            "side": _normalize_side(meta.get("scenario", snap.get("side", "UNKNOWN"))),
+            "entry_price": float(meta.get("entry_price", snap.get("entry_price", 0)) or 0),
+            "target_price": float(meta.get("target_price", snap.get("target_price", 0)) or 0),
+            "stop_loss": float(meta.get("stop_loss", snap.get("stop_loss", 0)) or 0),
+            "rr": float(meta.get("rr", 0) or 0),
+        })
+        log_telemetry(snap)
+    except Exception:
+        pass
+
+
 def archive_chart(mode: str, symbol: str, interval: str, min_mtime: float = 0.0) -> str | None:
     candidates = list(BASE_DIR.glob("*.png")) + list((BASE_DIR / "cache").glob("*.png"))
     if min_mtime > 0:
@@ -168,5 +194,6 @@ def archive_chart(mode: str, symbol: str, interval: str, min_mtime: float = 0.0)
             "chart_path": str(dest_file.relative_to(BASE_DIR)),
         })
 
+    _bind_live_telemetry(ref_id, mode_clean, sym_clean, tf_clean, meta)
     print(f"🗂️ จัดเก็บชาร์ตเรียบร้อย: {dest_file.relative_to(BASE_DIR)} ({ref_id})")
     return ref_id

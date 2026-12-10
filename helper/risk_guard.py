@@ -1,0 +1,422 @@
+import os
+import json
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import pandas as pd
+import numpy as np
+from ta.trend import EMAIndicator, ADXIndicator
+from ta.momentum import RSIIndicator
+from ta.volatility import AverageTrueRange, BollingerBands
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
+GUARD_STATE_FILE = BASE_DIR / "cache" / "risk_guard_state.json"
+TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
+LAST_APPROVED_FILE = BASE_DIR / "cache" / "last_approved_telemetry.json"
+TH_TZ = timezone(timedelta(hours=7))
+
+
+def _load_env() -> dict:
+    env_vars = dict(os.environ)
+    env_path = BASE_DIR / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip().strip('"').strip("'")
+            if v and not env_vars.get(k):
+                env_vars[k] = v
+    return env_vars
+
+
+def _env_float(key: str, default: float) -> float:
+    try:
+        return float(_load_env().get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_int(key: str, default: int) -> int:
+    try:
+        return int(float(_load_env().get(key, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def is_gold_symbol(symbol: str) -> bool:
+    s = str(symbol or "").upper().strip()
+    return s in {"XAUUSD", "GOLD", "GC=F"} or s.startswith("XAU")
+
+
+def get_asset_rules(symbol: str, interval: str) -> dict:
+    """Return lab-verified Green-Zone guardrails by asset & timeframe."""
+    tf = str(interval or "15m").lower().strip()
+    gold = is_gold_symbol(symbol)
+    adx_min = _env_float("VETO_ADX_MIN", 30.0)
+    rsi_low = _env_float("VETO_RSI_LOW", 34.0)
+    rsi_high = _env_float("VETO_RSI_HIGH", 66.0)
+
+    if gold:
+        sl_min_pct = _env_float("VETO_SL_MIN_GOLD", 0.85 if tf == "1h" else 0.55)
+        rr_min = _env_float("VETO_RR_MIN_GOLD", 1.8 if tf == "1h" else 1.6)
+        fee_rt = _env_float("GOLD_FEE_PCT", 0.04)
+    elif tf == "15m":
+        sl_min_pct = _env_float("VETO_SL_MIN_CRYPTO_15M", 0.75)
+        rr_min = _env_float("VETO_RR_MIN_CRYPTO_15M", 1.6)
+        fee_rt = _env_float("PAPER_FEE_PCT", 0.10)
+    elif tf == "1h":
+        sl_min_pct = _env_float("VETO_SL_MIN_CRYPTO_1H", 0.95)
+        rr_min = _env_float("VETO_RR_MIN_CRYPTO_1H", 1.8)
+        fee_rt = _env_float("PAPER_FEE_PCT", 0.10)
+    else:
+        sl_min_pct = _env_float("VETO_SL_MIN_CRYPTO_5M", 0.35)
+        rr_min = _env_float("VETO_RR_MIN_CRYPTO_5M", 1.5)
+        fee_rt = _env_float("PAPER_FEE_PCT", 0.10)
+
+    blocked_raw = str(_load_env().get("VETO_BLOCKED_HOURS", "")).strip()
+    blocked_hours = set()
+    for part in blocked_raw.split(","):
+        part = part.strip()
+        if part.isdigit():
+            blocked_hours.add(int(part))
+
+    return {
+        "adx_min": adx_min,
+        "rsi_low": rsi_low,
+        "rsi_high": rsi_high,
+        "sl_min_pct": sl_min_pct,
+        "rr_min": rr_min,
+        "fee_rt_pct": fee_rt,
+        "blocked_hours": blocked_hours,
+        "is_gold": gold,
+    }
+
+
+def compute_market_regime(df: pd.DataFrame) -> dict:
+    """Compute EMA Stack, ADX, RSI, ATR, BB, and Candlestick/Pullback patterns."""
+    d = df.copy()
+    for col in ("open", "high", "low", "close", "volume"):
+        d[col] = pd.to_numeric(d[col], errors="coerce")
+    d = d.dropna(subset=["open", "high", "low", "close"]).reset_index(drop=True)
+
+    d["ema20"] = EMAIndicator(d["close"], window=20).ema_indicator()
+    d["ema50"] = EMAIndicator(d["close"], window=50).ema_indicator()
+    d["ema100"] = EMAIndicator(d["close"], window=100).ema_indicator()
+    d["rsi"] = RSIIndicator(d["close"], window=14).rsi().fillna(50.0)
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        adx_obj = ADXIndicator(d["high"], d["low"], d["close"], window=14)
+        d["adx"] = adx_obj.adx().fillna(0.0)
+        d["plus_di"] = adx_obj.adx_pos().fillna(0.0)
+        d["minus_di"] = adx_obj.adx_neg().fillna(0.0)
+
+    d["atr"] = AverageTrueRange(d["high"], d["low"], d["close"], window=14).average_true_range().bfill()
+    bb = BollingerBands(d["close"], window=20, window_dev=2)
+    d["bb_upper"] = bb.bollinger_hband().bfill()
+    d["bb_lower"] = bb.bollinger_lband().bfill()
+
+    vol_sma = d["volume"].rolling(20).mean().replace(0, np.nan)
+    d["vol_ratio"] = (d["volume"] / vol_sma).fillna(1.0)
+
+    live = d.iloc[-1]
+    closed = d.iloc[-2] if len(d) >= 2 else live
+    prev = d.iloc[-3] if len(d) >= 3 else closed
+
+    price = float(live["close"])
+    ema20 = float(closed["ema20"]) if pd.notna(closed["ema20"]) else price
+    ema50 = float(closed["ema50"]) if pd.notna(closed["ema50"]) else price
+    ema100 = float(closed["ema100"]) if pd.notna(closed["ema100"]) else price
+    adx = float(closed["adx"]) if pd.notna(closed["adx"]) else 0.0
+    rsi = float(live["rsi"]) if pd.notna(live["rsi"]) else 50.0
+    atr = max(float(closed["atr"]) if pd.notna(closed["atr"]) else price * 0.002, price * 0.0005, 1e-6)
+    atr_pct = (atr / price) * 100.0 if price > 0 else 0.0
+    bb_upper = float(closed["bb_upper"]) if pd.notna(closed["bb_upper"]) else price * 1.02
+    bb_lower = float(closed["bb_lower"]) if pd.notna(closed["bb_lower"]) else price * 0.98
+    vol_x = float(closed["vol_ratio"]) if pd.notna(closed["vol_ratio"]) else 1.0
+
+    if ema20 > ema50 > ema100:
+        trend_state = "STRONG_UP"
+    elif ema20 < ema50 < ema100:
+        trend_state = "STRONG_DOWN"
+    else:
+        trend_state = "SIDEWAYS"
+
+    # Candlestick & Pullback patterns on closed bar (TA-Lib CDL* equivalent in pure pandas)
+    patterns = []
+    c_open, c_close, c_high, c_low = float(closed["open"]), float(closed["close"]), float(closed["high"]), float(closed["low"])
+    p_open, p_close = float(prev["open"]), float(prev["close"])
+    c_body = abs(c_close - c_open)
+    safe_body = max(c_body, atr * 0.2, 1e-6)
+    upper_wick = c_high - max(c_open, c_close)
+    lower_wick = min(c_open, c_close) - c_low
+
+    if (p_close < p_open) and (c_close > c_open) and (c_close >= p_open) and (c_open <= p_close) and c_body >= atr * 0.35:
+        patterns.append("BULL_ENGULFING")
+    if (p_close > p_open) and (c_close < c_open) and (c_close <= p_open) and (c_open >= p_close) and c_body >= atr * 0.35:
+        patterns.append("BEAR_ENGULFING")
+    if (lower_wick / safe_body) >= 2.0 and lower_wick > upper_wick * 1.5:
+        patterns.append("BULL_PINBAR")
+    if (upper_wick / safe_body) >= 2.0 and upper_wick > lower_wick * 1.5:
+        patterns.append("BEAR_PINBAR")
+
+    # Winning Lab Setup: EMA20 Trend Pullback Continuation
+    if trend_state == "STRONG_UP" and c_low <= ema20 * 1.0022 and c_close > c_open and c_close >= ema20:
+        patterns.append("PULLBACK_UP")
+    if trend_state == "STRONG_DOWN" and c_high >= ema20 * 0.9978 and c_close < c_open and c_close <= ema20:
+        patterns.append("PULLBACK_DOWN")
+
+    now_th = datetime.now(TH_TZ)
+    return {
+        "candle_time": str(closed.get("time", "")),
+        "live_time": str(live.get("time", "")),
+        "hour_th": now_th.hour,
+        "price": round(price, 4),
+        "ema20": round(ema20, 4),
+        "ema50": round(ema50, 4),
+        "ema100": round(ema100, 4),
+        "trend_state": trend_state,
+        "adx": round(adx, 2),
+        "plus_di": round(float(closed["plus_di"]), 2),
+        "minus_di": round(float(closed["minus_di"]), 2),
+        "rsi": round(rsi, 2),
+        "atr": round(atr, 4),
+        "atr_pct": round(atr_pct, 3),
+        "bb_upper": round(bb_upper, 4),
+        "bb_lower": round(bb_lower, 4),
+        "vol_x": round(vol_x, 2),
+        "upper_wick_ratio": round(upper_wick / safe_body, 2),
+        "lower_wick_ratio": round(lower_wick / safe_body, 2),
+        "patterns": patterns,
+    }
+
+
+def _load_guard_state() -> dict:
+    if GUARD_STATE_FILE.exists():
+        try:
+            data = json.loads(GUARD_STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def _save_guard_state(state: dict):
+    GUARD_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    GUARD_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def check_circuit_breaker(symbol: str = "") -> tuple[bool, str]:
+    """Freqtrade-style Protections: StoplossGuard + Daily MaxDrawdown + pause_until timestamp."""
+    now_th = datetime.now(TH_TZ).replace(tzinfo=None)
+    state = _load_guard_state()
+
+    # 1. Explicit pause_until check (DateTrigger pattern)
+    pause_until_str = state.get("pause_until")
+    if pause_until_str:
+        try:
+            pause_dt = datetime.fromisoformat(pause_until_str)
+            if now_th < pause_dt:
+                mins_left = int((pause_dt - now_th).total_seconds() // 60)
+                return False, f"Circuit Breaker ล็อกพักพอร์ต (เหลือ {mins_left} นาที ถึง {pause_dt.strftime('%H:%M')} TH | เหตุผล: {state.get('reason', '-')})"
+        except Exception:
+            pass
+
+    if not INDEX_CSV.exists():
+        return True, "OK"
+
+    try:
+        df = pd.read_csv(INDEX_CSV)
+        if df.empty or "status" not in df.columns:
+            return True, "OK"
+        closed = df[df["status"].astype(str).str.upper().isin(["WIN", "LOSS"])].copy()
+        if closed.empty:
+            return True, "OK"
+
+        max_consec_losses = _env_int("BREAKER_MAX_LOSSES", 3)
+        pause_hours = _env_float("BREAKER_PAUSE_HOURS", 6.0)
+        max_daily_loss_pct = _env_float("MAX_DAILY_LOSS_PCT", 5.0)
+        start_bal = _env_float("PORTFOLIO_USDT", 100.0)
+
+        # 2. StoplossGuard: Consecutive losses across portfolio
+        if len(closed) >= max_consec_losses:
+            tail = closed.tail(max_consec_losses)
+            if all(str(s).upper() == "LOSS" for s in tail["status"]):
+                last_closed_raw = str(tail.iloc[-1].get("closed_at", ""))
+                try:
+                    last_closed_dt = pd.to_datetime(last_closed_raw).to_pydatetime()
+                    unlock_dt = last_closed_dt + timedelta(hours=pause_hours)
+                    if now_th < unlock_dt:
+                        reason = f"StoplossGuard: แพ้ติดกัน {max_consec_losses} ไม้ พัก {pause_hours:g} ชม."
+                        state["pause_until"] = unlock_dt.isoformat()
+                        state["reason"] = reason
+                        _save_guard_state(state)
+                        mins_left = int((unlock_dt - now_th).total_seconds() // 60)
+                        return False, f"🛑 {reason} (เหลือ {mins_left} นาที)"
+                except Exception:
+                    pass
+
+        # 3. Daily MaxDrawdown Guard
+        if "pnl_usd" in closed.columns and "closed_at" in closed.columns:
+            today_prefix = now_th.strftime("%Y-%m-%d")
+            today_df = closed[closed["closed_at"].astype(str).str.startswith(today_prefix)]
+            if not today_df.empty:
+                daily_pnl = float(pd.to_numeric(today_df["pnl_usd"], errors="coerce").fillna(0.0).sum())
+                loss_limit_usd = -(start_bal * (max_daily_loss_pct / 100.0))
+                if daily_pnl <= loss_limit_usd:
+                    tomorrow_dt = (now_th + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+                    reason = f"Daily MaxDrawdown: วันนี้ติดลบ {daily_pnl:.2f}$ (เกินเพดาน -{max_daily_loss_pct:g}%)"
+                    state["pause_until"] = tomorrow_dt.isoformat()
+                    state["reason"] = reason
+                    _save_guard_state(state)
+                    return False, f"🛑 {reason} -> หยุดเทรดจนถึงเที่ยงคืน"
+    except Exception:
+        pass
+
+    return True, "OK"
+
+
+def log_telemetry(record: dict):
+    """Append pure-text JSONL record for DuckDB analysis (Zero Git bloat)."""
+    try:
+        TELEMETRY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        record.setdefault("logged_at_th", datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S"))
+        with TELEMETRY_FILE.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"⚠️ บันทึก telemetry ไม่สำเร็จ: {e}")
+
+
+def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = False) -> tuple[bool, str, dict]:
+    """Pre-AI Veto Gate: Save AI API keys by rejecting sideways/exhausted markets in Python first."""
+    regime = compute_market_regime(df)
+    rules = get_asset_rules(symbol, interval)
+
+    if force:
+        return True, "FORCED", regime
+
+    cb_ok, cb_msg = check_circuit_breaker(symbol)
+    if not cb_ok:
+        return False, cb_msg, regime
+
+    if regime["hour_th"] in rules["blocked_hours"]:
+        return False, f"VETO_BLOCKED_HOUR ({regime['hour_th']:02d}:00 TH)", regime
+
+    if regime["adx"] < rules["adx_min"]:
+        return False, f"VETO_LOW_ADX ({regime['adx']} < {rules['adx_min']} Sideways)", regime
+
+    if regime["trend_state"] == "SIDEWAYS":
+        return False, "VETO_EMA_TANGLED (EMA20/50/100 ไม่เรียงตัวเป็นเทรนด์)", regime
+
+    if regime["trend_state"] == "STRONG_UP" and regime["rsi"] >= rules["rsi_high"]:
+        return False, f"VETO_RSI_OVERBOUGHT (UP @ RSI {regime['rsi']} >= {rules['rsi_high']})", regime
+
+    if regime["trend_state"] == "STRONG_DOWN" and regime["rsi"] <= rules["rsi_low"]:
+        return False, f"VETO_RSI_OVERSOLD (DOWN @ RSI {regime['rsi']} <= {rules['rsi_low']})", regime
+
+    return True, "PASS", regime
+
+
+def post_ai_veto(
+    symbol: str,
+    interval: str,
+    res: dict,
+    df: pd.DataFrame,
+    snapshot: dict | None = None,
+    payload: dict | None = None,
+) -> tuple[bool, list[str], dict]:
+    """4-Layer Hard Veto in Python before chart plotting or Telegram dispatch."""
+    regime = compute_market_regime(df)
+    rules = get_asset_rules(symbol, interval)
+    reasons = []
+
+    side = str(res.get("scenario", "")).lower().strip()
+    if side in ("buy", "long"):
+        side = "up"
+    elif side in ("sell", "short"):
+        side = "down"
+
+    entry = float(res.get("entry_price", 0) or 0)
+    tp = float(res.get("target_price", 0) or 0)
+    sl = float(res.get("stop_loss", 0) or 0)
+    conf = float(res.get("confidence", 0) or 0)
+
+    if side not in ("up", "down") or entry <= 0 or tp <= 0 or sl <= 0:
+        reasons.append("INVALID_PRICE_OR_SIDE")
+    else:
+        sl_dist_pct = abs(entry - sl) / entry * 100.0
+        tp_dist_pct = abs(tp - entry) / entry * 100.0
+        rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
+
+        # Veto 1: Strict Numerical EMA Trend Lock + ADX Regime
+        if regime["adx"] < rules["adx_min"]:
+            reasons.append(f"VETO1_LOW_ADX ({regime['adx']} < {rules['adx_min']})")
+        if regime["trend_state"] == "STRONG_UP" and side == "down":
+            reasons.append("VETO1_COUNTER_EMA_UPTREND (ห้ามชอร์ตสวนขาขึ้น)")
+        elif regime["trend_state"] == "STRONG_DOWN" and side == "up":
+            reasons.append("VETO1_COUNTER_EMA_DOWNTREND (ห้ามบายสวนขาลง)")
+        elif regime["trend_state"] == "SIDEWAYS":
+            reasons.append("VETO1_EMA_SIDEWAYS")
+
+        # Veto 2: RSI Exhaustion & Bollinger Boundary
+        if side == "up" and regime["rsi"] >= rules["rsi_high"]:
+            reasons.append(f"VETO2_RSI_OVERBOUGHT ({regime['rsi']} >= {rules['rsi_high']})")
+        if side == "down" and regime["rsi"] <= rules["rsi_low"]:
+            reasons.append(f"VETO2_RSI_OVERSOLD ({regime['rsi']} <= {rules['rsi_low']})")
+        if side == "up" and entry >= regime["bb_upper"] * 1.001:
+            reasons.append("VETO2_STRETCHED_ABOVE_BB_UPPER")
+        if side == "down" and entry <= regime["bb_lower"] * 0.999:
+            reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
+
+        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + 1.2 * ATR)
+        min_sl_required = max(rules["sl_min_pct"], round(regime["atr_pct"] * 1.2, 3))
+        if sl_dist_pct < min_sl_required:
+            reasons.append(f"VETO3_TIGHT_SL ({sl_dist_pct:.2f}% < floor {min_sl_required:.2f}%)")
+
+        # Veto 4: Economics (RR & Fee Coverage)
+        if rr < rules["rr_min"]:
+            reasons.append(f"VETO4_LOW_RR ({rr:.2f} < {rules['rr_min']})")
+        min_tp_fee = rules["fee_rt_pct"] * 4.0
+        if tp_dist_pct < min_tp_fee:
+            reasons.append(f"VETO4_FEE_EATS_PROFIT (TP {tp_dist_pct:.2f}% < 4xFee {min_tp_fee:.2f}%)")
+
+    # Extract macro/orderbook context if available
+    ob_imb = float((snapshot or {}).get("orderbook_imbalance", 0.0) or 0.0)
+    bs_ratio = float((snapshot or {}).get("buy_sell_ratio", 1.0) or 1.0)
+    mc = (payload or {}).get("derived_features", {}).get("market_context", {}) if isinstance(payload, dict) else {}
+    funding = mc.get("derivatives", {}).get("funding_rate_pct") if isinstance(mc, dict) else None
+
+    telemetry_obj = {
+        "event_type": "SHADOW_VETO" if reasons else "APPROVED_PENDING_ARCHIVE",
+        "symbol": str(symbol).upper(),
+        "interval": str(interval).lower(),
+        "side": side.upper(),
+        "entry_price": entry,
+        "target_price": tp,
+        "stop_loss": sl,
+        "confidence": conf,
+        "adx": regime["adx"],
+        "rsi": regime["rsi"],
+        "atr_pct": regime["atr_pct"],
+        "trend_state": regime["trend_state"],
+        "hour_th": regime["hour_th"],
+        "ob_imbalance": round(ob_imb, 4),
+        "buy_sell_ratio": round(bs_ratio, 3),
+        "funding_rate_pct": funding,
+        "patterns": ",".join(regime["patterns"]),
+        "veto_reasons": " | ".join(reasons) if reasons else "",
+    }
+
+    if reasons:
+        log_telemetry(telemetry_obj)
+        return False, reasons, telemetry_obj
+
+    # Save approved telemetry so chart_archiver.py can bind ref_id
+    try:
+        LAST_APPROVED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LAST_APPROVED_FILE.write_text(json.dumps(telemetry_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return True, [], telemetry_obj

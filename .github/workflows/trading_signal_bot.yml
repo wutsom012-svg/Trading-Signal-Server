@@ -1,73 +1,89 @@
 name: Trading Signal Bot
 
 # ==========================================
-# 🎛️ แผงควบคุมตั้งค่าบอท (แก้ตรงนี้จุดเดียวจบ)
+# 🎛️ แผงควบคุมตั้งค่าบอท V2 (XAUUSD 1h + BTCUSDT 15m | Veto-First)
 # ==========================================
 env:
   # --- ค่าเริ่มต้นทั้งหมด (ใช้ตอน cron-job.org ปลุกมารันอัตโนมัติ) ---
-  DEFAULT_AI_MODEL: "gemini-2.5-flash" # ใส่ DEEPSEEK_API_KEY แล้วเปลี่ยนเป็น "deepseek-flash" ได้เลย
-  DEFAULT_RUN_MODE: "both"             # เลือก: "both" (ทั้งคู่), "scan" (สแกนสั้น), "news" (ข่าว)
-  DEFAULT_SCAN_INTERVAL: "5m"          # สโคปนาทีโหมดสแกน: "5m", "10m", "15m"
+  DEFAULT_AI_MODEL: "gemini-2.5-flash"
+  DEFAULT_RUN_MODE: "both"             # "both", "scan", "news"
+  DEFAULT_SCAN_INTERVAL: "15m"         # ล็อกสโคปคริปโตโซนเขียว: "15m"
   DEFAULT_NEWS_INTERVAL: "1h"          # สโคปเวลาโหมดข่าว: "1h", "2h", "4h"
 
-  # --- ตั้งค่าขนาดพอร์ตและคุมความเสี่ยง (แสดงขนาดไม้แนะนำใน Telegram) ---
-  PORTFOLIO_USDT: "100"              # ขนาดพอร์ตปัจจุบัน (USDT)
-  RISK_PCT: "2.0"                    # ยอมเสียได้กี่ % ต่อไม้ (แนะนำ 1.0 - 2.0)
-  TRADE_LEVERAGE: "5"                # Leverage ที่ใช้คำนวณ Margin (แนะนำ 3 - 5)
+  # --- พอร์ตจำลอง & ความเสี่ยง ---
+  PORTFOLIO_USDT: "100"
+  RISK_PCT: "2.0"
+  TRADE_LEVERAGE: "5"
+  PAPER_FEE_PCT: "0.10"                # ค่า Fee ไป-กลับคริปโต (0.10%)
+  GOLD_FEE_PCT: "0.04"                 # ค่า Spread/Fee ไป-กลับทองคำ (0.04%)
 
-  # --- พารามิเตอร์ปลุก AI, เป้า Gain ขั้นต่ำ และเวลาพัก แยกตามสโคปนาที ---
+  # --- 🛡️ แผงคุมด่าน Veto-First & Circuit Breaker (Python บังคับใช้ 100%) ---
+  VETO_ADX_MIN: "30.0"                 # กันตลาด Sideways (ผลแล็บโซนเขียว ADX >= 30)
+  VETO_RSI_LOW: "34.0"                 # ห้ามชอร์ตตอน RSI <= 34
+  VETO_RSI_HIGH: "66.0"                # ห้ามบายตอน RSI >= 66
+  VETO_SL_MIN_GOLD: "0.85"             # พื้น SL ขั้นต่ำทองคำ 1h (%)
+  VETO_RR_MIN_GOLD: "1.8"              # RR ขั้นต่ำทองคำ 1h
+  VETO_SL_MIN_CRYPTO_15M: "0.75"       # พื้น SL ขั้นต่ำ BTC 15m (%)
+  VETO_RR_MIN_CRYPTO_15M: "1.6"        # RR ขั้นต่ำ BTC 15m
+  VETO_BLOCKED_HOURS: ""               # ตัวอย่างถ้าจะบล็อกตี 6 โมง: "6" หรือ "6,14"
+  BREAKER_MAX_LOSSES: "3"              # แพ้ติดกัน 3 ไม้ -> เบรกเกอร์ล็อกพอร์ต
+  BREAKER_PAUSE_HOURS: "6"             # พัก 6 ชม. เมื่อเบรกเกอร์ทำงาน
+  MAX_DAILY_LOSS_PCT: "5.0"            # ขาดทุนรายวันเกิน -5% -> หยุดเทรดทั้งวัน
+
+  # --- พารามิเตอร์ปลุก AI แยกตามสโคป ---
   SPIKE_5M: "0.90"
   WICK_5M: "1.5"
   GAIN_5M: "0.55"
   COOLDOWN_5M: "25"
 
-  SPIKE_10M: "0.75"
-  WICK_10M: "1.35"
-  GAIN_10M: "0.35"
-  COOLDOWN_10M: "15"
+  SPIKE_10M: "0.80"
+  WICK_10M: "1.4"
+  GAIN_10M: "0.80"
+  COOLDOWN_10M: "25"
 
-  SPIKE_15M: "0.60"
-  WICK_15M: "1.2"
-  GAIN_15M: "0.40"
-  COOLDOWN_15M: "20"
+  SPIKE_15M: "0.85"
+  WICK_15M: "1.4"
+  GAIN_15M: "1.10"                     # โซนเขียว BTC 15m (SL 0.75-0.90% x RR 1.6-1.8)
+  COOLDOWN_15M: "30"
 
-  # --- สวิตช์เปิด/ปิดแต่ละตัว (true = เปิด, false = ปิด) ---
-  ENABLE_CRYPTO: "true"              # เปิด/ปิด โหมดสแกนสั้นคริปโต
-  ENABLE_GOLD: "false"               # เปิด/ปิด โหมดทองคำ (XAUUSD)
-  ENABLE_NEWS: "false"               # เปิด/ปิด โหมดข่าว (News & Macro)
+  # --- 🔌 สวิตช์เปิด/ปิดแต่ละโหมด (ล็อกคู่ XAUUSD 1h + BTCUSDT 15m | ข่าวเปิดเสริมได้) ---
+  ENABLE_CRYPTO: "true"                # เปิดโหมด BTCUSDT 15m
+  ENABLE_GOLD: "true"                  # เปิดโหมด XAUUSD 1h (+ DXY / US10Y)
+  ENABLE_NEWS: "false"                 # เปลี่ยนเป็น "true" เมื่อต้องการเปิดโหมดข่าวเสริม
 
-  # 1. โหมดสแกนสั้น (คริปโต) — อยากได้กี่เหรียญพิมพ์เว้นวรรคคั่น (เอาตัวเดียวก็ลบตัวอื่นออก)
-  SCALP_SYMBOLS: "BTCUSDT"           # ตัวอย่าง: "BTCUSDT" หรือ "BTCUSDT ETHUSDT SOLUSDT"
-  SCALP_CONF: "0.62"                 # ความมั่นใจขั้นต่ำ (เช่น 0.55, 0.62, 0.65)
+  # 1. โหมดคริปโต (BTCUSDT 15m)
+  SCALP_SYMBOLS: "BTCUSDT"
+  SCALP_CONF: "0.62"
 
-  # 2. โหมดทองคำ (Hybrid)
+  # 2. โหมดทองคำ (Hybrid + DXY/US10Y Macro)
   GOLD_SYMBOL: "XAUUSD"
-  GOLD_INTERVAL: "15m"
-  GOLD_CONF: "0.58"
-  GOLD_GAIN: "0.40"
+  GOLD_INTERVAL: "1h"
+  GOLD_HIGHER_TF: "4h 1d"
+  GOLD_CONF: "0.60"
+  GOLD_GAIN: "1.40"                    # โซนเขียว XAUUSD 1h (SL 0.85-1.0% x RR 1.8-2.2)
+  GOLD_COOLDOWN: "60"
 
-  # 3. โหมดข่าว (News & Macro)
-  NEWS_SYMBOL: "BTCUSDT"
+  # 3. โหมดข่าวเสริม (News & Macro — เปิดใช้ได้ทั้งทอง/BTC)
+  NEWS_SYMBOL: "XAUUSD"
   NEWS_CONF: "0.62"
-  NEWS_GAIN: "1.20"
+  NEWS_GAIN: "1.50"
 
 on:
   workflow_dispatch:
     inputs:
       ai_model:
-        description: "เลือกโมเดล AI ที่ใช้วิเคราะห์ (ค่าเริ่มต้นใช้ตาม DEFAULT_AI_MODEL)"
+        description: "เลือกโมเดล AI ที่ใช้วิเคราะห์"
         required: true
         default: "gemini-2.5-flash"
         type: choice
         options:
-          - deepseek-flash
-          - deepseek-v4-pro
           - gemini-2.5-flash
           - gemini-2.5-pro
           - gemini-flash-lite-latest
+          - deepseek-flash
           - openrouter/free
       mode:
-        description: "เลือกโหมดการทำงาน (both = ทั้งคู่, scan = โหมดสแกนสั้น, news = โหมดข่าวถือหลัก ชม./ข้ามวัน)"
+        description: "เลือกโหมดการทำงาน (both = สแกน+ข่าวถ้าเปิด, scan = XAUUSD 1h + BTC 15m, news = โหมดข่าว)"
         required: true
         default: "both"
         type: choice
@@ -76,14 +92,14 @@ on:
           - scan
           - news
       scan_interval:
-        description: "ความถี่โหมดสแกน (5m, 10m, 15m)"
+        description: "ความถี่โหมดคริปโต (แนะนำ 15m ตามผลแล็บ)"
         required: true
-        default: "5m"
+        default: "15m"
         type: choice
         options:
-          - 5m
-          - 10m
           - 15m
+          - 10m
+          - 5m
       news_interval:
         description: "ความถี่โหมดข่าว (1h, 2h, 4h)"
         required: true
@@ -93,6 +109,11 @@ on:
           - 1h
           - 2h
           - 4h
+      enable_news_override:
+        description: "เปิดโหมดข่าวเสริมเฉพาะรอบนี้ (true/false)"
+        required: true
+        default: false
+        type: boolean
       force_mytest:
         description: "บังคับยิงทดสอบทันที 1 รอบ (true/false)"
         required: true
@@ -157,13 +178,27 @@ jobs:
             echo "PORTFOLIO_USDT=${PORTFOLIO_USDT}"
             echo "RISK_PCT=${RISK_PCT}"
             echo "TRADE_LEVERAGE=${TRADE_LEVERAGE}"
+            echo "PAPER_FEE_PCT=${PAPER_FEE_PCT}"
+            echo "GOLD_FEE_PCT=${GOLD_FEE_PCT}"
+            echo "VETO_ADX_MIN=${VETO_ADX_MIN}"
+            echo "VETO_RSI_LOW=${VETO_RSI_LOW}"
+            echo "VETO_RSI_HIGH=${VETO_RSI_HIGH}"
+            echo "VETO_SL_MIN_GOLD=${VETO_SL_MIN_GOLD}"
+            echo "VETO_RR_MIN_GOLD=${VETO_RR_MIN_GOLD}"
+            echo "VETO_SL_MIN_CRYPTO_15M=${VETO_SL_MIN_CRYPTO_15M}"
+            echo "VETO_RR_MIN_CRYPTO_15M=${VETO_RR_MIN_CRYPTO_15M}"
+            echo "VETO_BLOCKED_HOURS=${VETO_BLOCKED_HOURS}"
+            echo "BREAKER_MAX_LOSSES=${BREAKER_MAX_LOSSES}"
+            echo "BREAKER_PAUSE_HOURS=${BREAKER_PAUSE_HOURS}"
+            echo "MAX_DAILY_LOSS_PCT=${MAX_DAILY_LOSS_PCT}"
           } > .env
-      - name: Run Selected Mode (Scan / News / Both)
+      - name: Run Selected Mode (XAUUSD 1h + BTCUSDT 15m + Optional News)
         env:
           ACTIVE_MODEL: ${{ github.event.inputs.ai_model || env.DEFAULT_AI_MODEL }}
           RUN_MODE: ${{ github.event.inputs.mode || env.DEFAULT_RUN_MODE }}
           SCAN_TF: ${{ github.event.inputs.scan_interval || env.DEFAULT_SCAN_INTERVAL }}
           NEWS_TF: ${{ github.event.inputs.news_interval || env.DEFAULT_NEWS_INTERVAL }}
+          NEWS_OVERRIDE: ${{ github.event.inputs.enable_news_override || 'false' }}
           FORCE_FLAG: ${{ github.event.inputs.force_mytest == 'true' && '--force' || '' }}
         run: |
           PROVIDER="auto"
@@ -191,18 +226,18 @@ jobs:
             COOLDOWN_MIN="$COOLDOWN_5M"
           fi
 
-          echo "⚙️ Active Preset [${SCAN_TF}]: higher_tf=${HIGHER_TF} | spike_mult=${SPIKE_MULT} | wick_ratio=${WICK_RATIO} | gain>=${GAIN_MIN}% | cooldown=${COOLDOWN_MIN}m"
+          echo "⚙️ Active V2 Engine | Crypto: ${SCALP_SYMBOLS} (${SCAN_TF}, Gain>=${GAIN_MIN}%) | Gold: ${GOLD_SYMBOL} (${GOLD_INTERVAL}, Gain>=${GOLD_GAIN}%) | Veto ADX>=${VETO_ADX_MIN}"
 
           if [ "$RUN_MODE" = "scan" ] || [ "$RUN_MODE" = "both" ]; then
+            if [ "$ENABLE_GOLD" = "true" ]; then
+              python hybrid_watcher.py -s $GOLD_SYMBOL --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$GOLD_INTERVAL" --higher-tf $GOLD_HIGHER_TF --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --cooldown "$GOLD_COOLDOWN" --quant --mode once $FORCE_FLAG
+            fi
             if [ "$ENABLE_CRYPTO" = "true" ]; then
               python scalp_watcher.py -s $SCALP_SYMBOLS --provider "$PROVIDER" --model "$ACTIVE_MODEL" --interval "$SCAN_TF" --higher-tf $HIGHER_TF --spike-mult "$SPIKE_MULT" --wick-ratio "$WICK_RATIO" --conf "$SCALP_CONF" --gain "$GAIN_MIN" --cooldown "$COOLDOWN_MIN" --quant --mode once $FORCE_FLAG
             fi
-            if [ "$ENABLE_GOLD" = "true" ]; then
-              python hybrid_watcher.py -s $GOLD_SYMBOL --interval "$GOLD_INTERVAL" --higher-tf 1h 4h --conf "$GOLD_CONF" --gain "$GOLD_GAIN" --quant --mode once $FORCE_FLAG
-            fi
           fi
           if [ "$RUN_MODE" = "news" ] || [ "$RUN_MODE" = "both" ]; then
-            if [ "$ENABLE_NEWS" = "true" ]; then
+            if [ "$ENABLE_NEWS" = "true" ] || [ "$NEWS_OVERRIDE" = "true" ] || [ "$RUN_MODE" = "news" ]; then
               python news_watcher.py -s $NEWS_SYMBOL --provider "$PROVIDER" --interval "$NEWS_TF" --higher-tf 4h 1d --conf "$NEWS_CONF" --gain "$NEWS_GAIN" --quant --mode once $FORCE_FLAG
             fi
           fi
