@@ -1,13 +1,13 @@
 ============================================================
-TRADING BOT AI REVIEW REPORT (Updated: 2026-12-11 02:52:45 TH)
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-11 03:52:38 TH)
 ============================================================
-Total Closed Trades : 24 (WIN: 10 | LOSS: 14 | Win Rate: 41.7%)
-Paper Portfolio     : $100.00 -> $84.87 (-15.13$ / -15.13%)
-Total Fees Paid     : -$10.95
+Total Closed Trades : 25 (WIN: 10 | LOSS: 15 | Win Rate: 40.0%)
+Paper Portfolio     : $100.00 -> $83.60 (-16.40$ / -16.40%)
+Total Fees Paid     : -$11.37
 
 --- PERFORMANCE BY SIDE ---
   UP  : 1W / 1L (WR: 50.0%) | Net PnL: -0.98$
-  DOWN: 9W / 13L (WR: 40.9%) | Net PnL: -6.54$
+  DOWN: 9W / 14L (WR: 39.1%) | Net PnL: -7.81$
 
 --- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 10) ---
   + [8x] trend-aligned with EMA20
@@ -25,7 +25,7 @@ Total Fees Paid     : -$10.95
     • REF-SCALP-5M-20261210_154059 | DOWN | +0.53% (+2.18$) | RR 1.29 | 7m | below_ema20 | RSI:22.7 | trend-aligned with EMA20; fast TP hit in 7m
     • REF-SCALP-5M-20261210_192100 | UP | +0.40% (+1.48$) | RR 1.54 | 21m | above_ema20 | RSI:61.6 | trend-aligned with EMA20; strong RR (1.54); fast TP hit in 21m
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 14) ---
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 15) ---
   - [4x] setup failed structure and hit SL
   - [3x] stopped out rapidly in 1m
   - [2x] DOWN above EMA20 (counter-trend)
@@ -33,7 +33,6 @@ Total Fees Paid     : -$10.95
   - [1x] entered DOWN at oversold RSI (34.2)
   - [1x] entered DOWN at oversold RSI (24.7)
   Recent 10 LOSS Cases:
-    • REF-SCALP-5M-20261210_164624 | DOWN | -0.42% (-2.60$) | SL:0.42% | 82m | below_ema20 | RSI:43.4 | setup failed structure and hit SL
     • REF-SCALP-5M-20261210_175601 | DOWN | -0.34% (-2.27$) | SL:0.34% | 12m | above_ema20 | RSI:48.6 | DOWN above EMA20 (counter-trend)
     • REF-SCALP-5M-20261210_184551 | DOWN | -0.28% (-1.91$) | SL:0.28% | 38m | above_ema20 | RSI:70.4 | DOWN above EMA20 (counter-trend)
     • REF-SCALP-5M-20261210_201602 | UP | -0.42% (-2.46$) | SL:0.42% | 13m | above_ema20 | RSI:63.2 | setup failed structure and hit SL
@@ -43,6 +42,7 @@ Total Fees Paid     : -$10.95
     • REF-SCALP-5M-20261211_010559 | DOWN | -0.32% (-1.90$) | SL:0.32% | 1m | below_ema20 | RSI:52.9 | stopped out rapidly in 1m
     • REF-SCALP-5M-20261211_014100 | DOWN | -0.31% (-1.83$) | SL:0.31% | 30m | below_ema20 | RSI:45.6 | setup failed structure and hit SL
     • REF-SCALP-5M-20261211_023605 | DOWN | -0.30% (-1.73$) | SL:0.3% | 12m | below_ema20 | RSI:40.2 | setup failed structure and hit SL
+    • REF-SCALP-5M-20261211_033604 | DOWN | -0.20% (-1.27$) | SL:0.2% | 3m | below_ema20 | RSI:51.7 | tight SL (0.2% < 0.25%) swept by noise; stopped out rapidly in 3m
 
 ============================================================
 PROMPT FOR GEMINI:
