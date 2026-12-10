@@ -18,5 +18,15 @@
     "target_price": 57.44,
     "stop_loss": 56.7,
     "expected_time": 4
+  },
+  {
+    "record_id": "40927477-2732-4035-927a-33ba42b3e137",
+    "symbol": "BTCUSDT",
+    "signal_time": "2026-12-10 20:50:00",
+    "predicted_label": "down",
+    "entry_price": 47951.81,
+    "target_price": 47720.0,
+    "stop_loss": 48120.0,
+    "expected_time": 4
   }
 ]
