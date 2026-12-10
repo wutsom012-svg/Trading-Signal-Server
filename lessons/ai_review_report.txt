@@ -1,22 +1,21 @@
 ============================================================
-TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 19:34:47 TH)
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 19:52:09 TH)
 ============================================================
-Total Closed Trades : 16 (WIN: 9 | LOSS: 7 | Win Rate: 56.2%)
-Paper Portfolio     : $100.00 -> $98.02 (-1.98$ / -1.98%)
-Total Fees Paid     : -$7.42
+Total Closed Trades : 17 (WIN: 10 | LOSS: 7 | Win Rate: 58.8%)
+Paper Portfolio     : $100.00 -> $99.50 (-0.50$ / -0.50%)
+Total Fees Paid     : -$7.91
 
 --- PERFORMANCE BY SIDE ---
-  UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
+  UP  : 1W / 0L (WR: 100.0%) | Net PnL: +1.48$
   DOWN: 9W / 7L (WR: 56.2%) | Net PnL: +5.63$
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 9) ---
-  + [7x] trend-aligned with EMA20
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 10) ---
+  + [8x] trend-aligned with EMA20
   + [2x] strong RR (1.71)
   + [2x] clean counter-EMA bounce/fade
   + [1x] fast TP hit in 10m
   + [1x] strong RR (1.68)
   Recent 8 WIN Cases:
-    • REF-SCALP-5M-20261210_083603 | DOWN | +0.77% (+3.06$) | RR 1.71 | 10m | below_ema20 | RSI:10.7 | trend-aligned with EMA20; strong RR (1.71); fast TP hit in 10m
     • REF-SCALP-5M-20261210_102557 | DOWN | +0.85% (+2.68$) | RR 1.49 | 44m | above_ema20 | RSI:47.1 | clean counter-EMA bounce/fade
     • REF-SCALP-5M-20261210_093122 | DOWN | +0.84% (+3.16$) | RR 1.71 | 178m | below_ema20 | RSI:34.4 | trend-aligned with EMA20; strong RR (1.71)
     • REF-SCALP-5M-20261210_130109 | DOWN | +0.52% (+2.09$) | RR 1.68 | 75m | above_ema20 | RSI:41.3 | clean counter-EMA bounce/fade; strong RR (1.68)
@@ -24,6 +23,7 @@ Total Fees Paid     : -$7.42
     • REF-SCALP-5M-20261210_142104 | DOWN | +0.50% (+1.98$) | RR 1.43 | 51m | below_ema20 | RSI:40.5 | trend-aligned with EMA20
     • REF-SCALP-5M-20261210_150102 | DOWN | +0.70% (+2.83$) | RR 1.59 | 13m | below_ema20 | RSI:30.4 | trend-aligned with EMA20; strong RR (1.59); fast TP hit in 13m
     • REF-SCALP-5M-20261210_154059 | DOWN | +0.53% (+2.18$) | RR 1.29 | 7m | below_ema20 | RSI:22.7 | trend-aligned with EMA20; fast TP hit in 7m
+    • REF-SCALP-5M-20261210_192100 | UP | +0.40% (+1.48$) | RR 1.54 | 21m | above_ema20 | RSI:61.6 | trend-aligned with EMA20; strong RR (1.54); fast TP hit in 21m
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 7) ---
   - [2x] DOWN above EMA20 (counter-trend)
