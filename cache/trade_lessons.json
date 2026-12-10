@@ -19,5 +19,26 @@
     "rsi_at_entry": 17.2,
     "rsi_zone": "oversold",
     "lesson": "entered DOWN at oversold RSI (17.2)"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_123106",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-10 13:02:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 48627.53,
+    "tp": 48350.0,
+    "sl": 48850.0,
+    "pnl_pct": -0.46,
+    "pnl_usd": -2.57,
+    "tp_dist_pct": 0.57,
+    "sl_dist_pct": 0.46,
+    "rr": 1.24,
+    "duration_mins": 30,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 34.2,
+    "rsi_zone": "oversold",
+    "lesson": "entered DOWN at oversold RSI (34.2)"
   }
 ]
