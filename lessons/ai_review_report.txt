@@ -1,13 +1,13 @@
 ============================================================
-TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 16:51:43 TH)
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 18:17:48 TH)
 ============================================================
-Total Closed Trades : 13 (WIN: 9 | LOSS: 4 | Win Rate: 69.2%)
-Paper Portfolio     : $100.00 -> $104.80 (+4.80$ / +4.80%)
-Total Fees Paid     : -$5.91
+Total Closed Trades : 15 (WIN: 9 | LOSS: 6 | Win Rate: 60.0%)
+Paper Portfolio     : $100.00 -> $99.93 (-0.07$ / -0.07%)
+Total Fees Paid     : -$6.92
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 9W / 4L (WR: 69.2%) | Net PnL: +12.41$
+  DOWN: 9W / 6L (WR: 60.0%) | Net PnL: +7.54$
 
 --- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 9) ---
   + [7x] trend-aligned with EMA20
@@ -25,16 +25,20 @@ Total Fees Paid     : -$5.91
     • REF-SCALP-5M-20261210_150102 | DOWN | +0.70% (+2.83$) | RR 1.59 | 13m | below_ema20 | RSI:30.4 | trend-aligned with EMA20; strong RR (1.59); fast TP hit in 13m
     • REF-SCALP-5M-20261210_154059 | DOWN | +0.53% (+2.18$) | RR 1.29 | 7m | below_ema20 | RSI:22.7 | trend-aligned with EMA20; fast TP hit in 7m
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 4) ---
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 6) ---
   - [1x] entered DOWN at oversold RSI (17.2)
   - [1x] entered DOWN at oversold RSI (34.2)
   - [1x] stopped out rapidly in 1m
   - [1x] entered DOWN at oversold RSI (24.7)
+  - [1x] setup failed structure and hit SL
+  - [1x] DOWN above EMA20 (counter-trend)
   Recent 10 LOSS Cases:
     • REF-SCALP-5M-20261210_090558 | DOWN | -0.55% (-2.49$) | SL:0.55% | 12m | below_ema20 | RSI:17.2 | entered DOWN at oversold RSI (17.2)
     • REF-SCALP-5M-20261210_123106 | DOWN | -0.46% (-2.57$) | SL:0.46% | 30m | below_ema20 | RSI:34.2 | entered DOWN at oversold RSI (34.2)
     • REF-SCALP-5M-20261210_134105 | DOWN | -0.35% (-2.31$) | SL:0.35% | 1m | below_ema20 | RSI:55.8 | stopped out rapidly in 1m
     • REF-SCALP-5M-20261210_161620 | DOWN | -0.47% (-2.60$) | SL:0.47% | 25m | below_ema20 | RSI:24.7 | entered DOWN at oversold RSI (24.7)
+    • REF-SCALP-5M-20261210_164624 | DOWN | -0.42% (-2.60$) | SL:0.42% | 82m | below_ema20 | RSI:43.4 | setup failed structure and hit SL
+    • REF-SCALP-5M-20261210_175601 | DOWN | -0.34% (-2.27$) | SL:0.34% | 12m | above_ema20 | RSI:48.6 | DOWN above EMA20 (counter-trend)
 
 ============================================================
 PROMPT FOR GEMINI:
