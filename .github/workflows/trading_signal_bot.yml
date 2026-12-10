@@ -73,7 +73,7 @@ on:
     inputs:
       ai_model:
         description: "เลือกโมเดล AI ที่ใช้วิเคราะห์"
-        required: true
+        required: false
         default: "gemini-2.5-flash"
         type: choice
         options:
@@ -81,10 +81,11 @@ on:
           - gemini-2.5-pro
           - gemini-flash-lite-latest
           - deepseek-flash
+          - deepseek-v4-pro
           - openrouter/free
       mode:
         description: "เลือกโหมดการทำงาน (both = สแกน+ข่าวถ้าเปิด, scan = XAUUSD 1h + BTC 15m, news = โหมดข่าว)"
-        required: true
+        required: false
         default: "both"
         type: choice
         options:
@@ -93,7 +94,7 @@ on:
           - news
       scan_interval:
         description: "ความถี่โหมดคริปโต (แนะนำ 15m ตามผลแล็บ)"
-        required: true
+        required: false
         default: "15m"
         type: choice
         options:
@@ -102,7 +103,7 @@ on:
           - 5m
       news_interval:
         description: "ความถี่โหมดข่าว (1h, 2h, 4h)"
-        required: true
+        required: false
         default: "1h"
         type: choice
         options:
@@ -111,12 +112,12 @@ on:
           - 4h
       enable_news_override:
         description: "เปิดโหมดข่าวเสริมเฉพาะรอบนี้ (true/false)"
-        required: true
+        required: false
         default: false
         type: boolean
       force_mytest:
         description: "บังคับยิงทดสอบทันที 1 รอบ (true/false)"
-        required: true
+        required: false
         default: false
         type: boolean
 
