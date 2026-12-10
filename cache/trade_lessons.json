@@ -124,5 +124,26 @@
     "rsi_at_entry": 48.6,
     "rsi_zone": "neutral",
     "lesson": "DOWN above EMA20 (counter-trend)"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_184551",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-10 19:24:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 48174.46,
+    "tp": 47919.34,
+    "sl": 48310.0,
+    "pnl_pct": -0.28,
+    "pnl_usd": -1.91,
+    "tp_dist_pct": 0.53,
+    "sl_dist_pct": 0.28,
+    "rr": 1.89,
+    "duration_mins": 38,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 70.4,
+    "rsi_zone": "overbought",
+    "lesson": "DOWN above EMA20 (counter-trend)"
   }
 ]
