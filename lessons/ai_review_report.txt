@@ -1,13 +1,13 @@
 ============================================================
-TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 13:17:40 TH)
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 13:51:46 TH)
 ============================================================
-Total Closed Trades : 6 (WIN: 4 | LOSS: 2 | Win Rate: 66.7%)
-Paper Portfolio     : $100.00 -> $102.72 (+2.72$ / +2.72%)
-Total Fees Paid     : -$2.46
+Total Closed Trades : 7 (WIN: 4 | LOSS: 3 | Win Rate: 57.1%)
+Paper Portfolio     : $100.00 -> $100.41 (+0.41$ / +0.41%)
+Total Fees Paid     : -$2.97
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 4W / 2L (WR: 66.7%) | Net PnL: +5.89$
+  DOWN: 4W / 3L (WR: 57.1%) | Net PnL: +3.58$
 
 --- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 4) ---
   + [3x] trend-aligned with EMA20
@@ -20,12 +20,14 @@ Total Fees Paid     : -$2.46
     • REF-SCALP-5M-20261210_102557 | DOWN | +0.85% (+2.68$) | RR 1.49 | 44m | above_ema20 | RSI:47.1 | clean counter-EMA bounce/fade
     • REF-SCALP-5M-20261210_093122 | DOWN | +0.84% (+3.16$) | RR 1.71 | 178m | below_ema20 | RSI:34.4 | trend-aligned with EMA20; strong RR (1.71)
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 2) ---
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 3) ---
   - [1x] entered DOWN at oversold RSI (17.2)
   - [1x] entered DOWN at oversold RSI (34.2)
+  - [1x] stopped out rapidly in 1m
   Recent 10 LOSS Cases:
     • REF-SCALP-5M-20261210_090558 | DOWN | -0.55% (-2.49$) | SL:0.55% | 12m | below_ema20 | RSI:17.2 | entered DOWN at oversold RSI (17.2)
     • REF-SCALP-5M-20261210_123106 | DOWN | -0.46% (-2.57$) | SL:0.46% | 30m | below_ema20 | RSI:34.2 | entered DOWN at oversold RSI (34.2)
+    • REF-SCALP-5M-20261210_134105 | DOWN | -0.35% (-2.31$) | SL:0.35% | 1m | below_ema20 | RSI:55.8 | stopped out rapidly in 1m
 
 ============================================================
 PROMPT FOR GEMINI:
