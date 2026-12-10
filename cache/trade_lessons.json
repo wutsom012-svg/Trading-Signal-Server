@@ -313,5 +313,26 @@
     "rsi_at_entry": 51.7,
     "rsi_zone": "neutral",
     "lesson": "tight SL (0.2% < 0.25%) swept by noise; stopped out rapidly in 3m"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261211_040602",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-11 04:07:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 47248.5,
+    "tp": 47050.0,
+    "sl": 47385.0,
+    "pnl_pct": -0.29,
+    "pnl_usd": -1.63,
+    "tp_dist_pct": 0.42,
+    "sl_dist_pct": 0.29,
+    "rr": 1.45,
+    "duration_mins": 0,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 43.7,
+    "rsi_zone": "neutral",
+    "lesson": "stopped out rapidly in 0m"
   }
 ]
