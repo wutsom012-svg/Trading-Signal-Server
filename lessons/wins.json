@@ -61,5 +61,26 @@
     "rsi_at_entry": 47.1,
     "rsi_zone": "neutral",
     "lesson": "clean counter-EMA bounce/fade"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261210_093122",
+    "outcome": "WIN",
+    "closed_at": "2026-12-10 12:30:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 49009.87,
+    "tp": 48600.0,
+    "sl": 49250.0,
+    "pnl_pct": 0.84,
+    "pnl_usd": 3.16,
+    "tp_dist_pct": 0.84,
+    "sl_dist_pct": 0.49,
+    "rr": 1.71,
+    "duration_mins": 178,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 34.4,
+    "rsi_zone": "oversold",
+    "lesson": "trend-aligned with EMA20; strong RR (1.71)"
   }
 ]
