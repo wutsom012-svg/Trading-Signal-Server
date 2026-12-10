@@ -1,0 +1,27 @@
+============================================================
+TRADING BOT AI REVIEW REPORT (Updated: 2026-12-10 09:02:50 TH)
+============================================================
+Total Closed Trades : 2 (WIN: 2 | LOSS: 0 | Win Rate: 100.0%)
+Paper Portfolio     : $100.00 -> $105.10 (+5.10$ / +5.10%)
+Total Fees Paid     : -$0.83
+
+--- PERFORMANCE BY SIDE ---
+  UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
+  DOWN: 2W / 0L (WR: 100.0%) | Net PnL: +5.11$
+
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 2) ---
+  + [2x] trend-aligned with EMA20
+  + [1x] strong RR (1.71)
+  + [1x] fast TP hit in 10m
+  Recent 8 WIN Cases:
+    • REF-SCALP-5M-20261210_080103 | DOWN | +0.66% (+2.05$) | RR 1.2 | 32m | below_ema20 | RSI:8.7 | trend-aligned with EMA20
+    • REF-SCALP-5M-20261210_083603 | DOWN | +0.77% (+3.06$) | RR 1.71 | 10m | below_ema20 | RSI:10.7 | trend-aligned with EMA20; strong RR (1.71); fast TP hit in 10m
+
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 0) ---
+  (No LOSS cases recorded yet)
+
+============================================================
+PROMPT FOR GEMINI:
+ช่วยวิเคราะห์รายงานผลการเทรดด้านบน (ทั้งจุดแข็งที่ควรทำซ้ำ และจุดพลาดที่โดน SL บ่อย)
+แล้วเสนอวิธีปรับปรุงไฟล์ skills/sniper_momentum/instructions.txt และค่าพารามิเตอร์ใน .yml ให้ Win Rate และกำไรสุทธิหลังหัก Fee ดีขึ้น
+============================================================
