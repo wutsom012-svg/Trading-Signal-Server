@@ -250,5 +250,26 @@
     "rsi_at_entry": 52.9,
     "rsi_zone": "neutral",
     "lesson": "stopped out rapidly in 1m"
+  },
+  {
+    "ref_id": "REF-SCALP-5M-20261211_014100",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-11 02:11:00",
+    "symbol": "BTCUSDT",
+    "interval": "5m",
+    "side": "down",
+    "entry": 47415.81,
+    "tp": 47120.0,
+    "sl": 47565.0,
+    "pnl_pct": -0.31,
+    "pnl_usd": -1.83,
+    "tp_dist_pct": 0.62,
+    "sl_dist_pct": 0.31,
+    "rr": 2.0,
+    "duration_mins": 30,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 45.6,
+    "rsi_zone": "neutral",
+    "lesson": "setup failed structure and hit SL"
   }
 ]
