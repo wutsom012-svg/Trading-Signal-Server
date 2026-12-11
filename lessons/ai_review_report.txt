@@ -1,31 +1,34 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 11:23:44 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 14:53:48 TH)
 ============================================================
-Total Closed Trades : 1 (WIN: 0 | LOSS: 1 | Win Rate: 0.0%)
-Paper Portfolio     : $100.00 -> $97.75 (-2.25$ / -2.25%)
-Total Fees Paid     : -$0.25
-QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 2.25% | Half-Kelly 0.0%
+Total Closed Trades : 2 (WIN: 1 | LOSS: 1 | Win Rate: 50.0%)
+Paper Portfolio     : $100.00 -> $100.88 (+0.88$ / +0.88%)
+Total Fees Paid     : -$0.50
+QuantStats Metrics  : Profit Factor 1.39 | Payoff 1.39 | MaxDD 2.25% | Half-Kelly 7.01%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 0W / 1L (WR: 0.0%) | Net: -2.25$ | Fee: -$0.25
+  BTCUSDT  (15m): 1W / 1L (WR: 50.0%) | Net: +0.88$ | Fee: -$0.50
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 0W / 1L (WR: 0.0%) | Net PnL: -2.25$
+  DOWN: 1W / 1L (WR: 50.0%) | Net PnL: +0.88$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   (No recurring bleeding hours detected yet)
 
---- VETO-FIRST SHADOW AUDIT (Blocked: 3 | Approved Live: 1) ---
+--- VETO-FIRST SHADOW AUDIT (Blocked: 7 | Approved Live: 4) ---
+  🛡️ [5x] VETO4_LOW_RR
   🛡️ [2x] VETO2_RSI_OVERSOLD
   🛡️ [2x] VETO2_STRETCHED_BELOW_BB_LOWER
   🛡️ [1x] VETO1_LOW_ADX
   🛡️ [1x] VETO1_EMA_SIDEWAYS
-  🛡️ [1x] VETO4_LOW_RR
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
-  (No WIN cases recorded yet)
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 1) ---
+  + [1x] clean counter-EMA bounce/fade
+  + [1x] strong RR (1.72)
+  Recent 8 WIN Cases:
+    • REF-SCALP-15M-20261211_113157 | BTCUSDT 15m DOWN | +1.36% (+3.13$) | RR 1.72 | 196m | clean counter-EMA bounce/fade; strong RR (1.72)
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 1) ---
   - [1x] setup failed structure and hit SL

@@ -1,0 +1,24 @@
+[
+  {
+    "ref_id": "REF-SCALP-15M-20261211_113157",
+    "outcome": "WIN",
+    "closed_at": "2026-12-11 14:48:00",
+    "symbol": "BTCUSDT",
+    "interval": "15m",
+    "side": "down",
+    "entry": 46978.02,
+    "tp": 46338.02,
+    "sl": 47348.02,
+    "pnl_pct": 1.36,
+    "pnl_usd": 3.13,
+    "tp_dist_pct": 1.36,
+    "sl_dist_pct": 0.79,
+    "rr": 1.72,
+    "duration_mins": 196,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 39.1,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "clean counter-EMA bounce/fade; strong RR (1.72)"
+  }
+]
