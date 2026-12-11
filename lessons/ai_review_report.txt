@@ -1,0 +1,39 @@
+============================================================
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 11:23:44 TH)
+============================================================
+Total Closed Trades : 1 (WIN: 0 | LOSS: 1 | Win Rate: 0.0%)
+Paper Portfolio     : $100.00 -> $97.75 (-2.25$ / -2.25%)
+Total Fees Paid     : -$0.25
+QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 2.25% | Half-Kelly 0.0%
+Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
+
+--- PERFORMANCE BY SYMBOL & TIMEFRAME ---
+  BTCUSDT  (15m): 0W / 1L (WR: 0.0%) | Net: -2.25$ | Fee: -$0.25
+
+--- PERFORMANCE BY SIDE ---
+  UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
+  DOWN: 0W / 1L (WR: 0.0%) | Net PnL: -2.25$
+
+--- DUCKDB HOURLY LEAKAGE (TH TIME) ---
+  (No recurring bleeding hours detected yet)
+
+--- VETO-FIRST SHADOW AUDIT (Blocked: 3 | Approved Live: 1) ---
+  🛡️ [2x] VETO2_RSI_OVERSOLD
+  🛡️ [2x] VETO2_STRETCHED_BELOW_BB_LOWER
+  🛡️ [1x] VETO1_LOW_ADX
+  🛡️ [1x] VETO1_EMA_SIDEWAYS
+  🛡️ [1x] VETO4_LOW_RR
+
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
+  (No WIN cases recorded yet)
+
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 1) ---
+  - [1x] setup failed structure and hit SL
+  Recent 10 LOSS Cases:
+    • REF-SCALP-15M-20261211_104647 | BTCUSDT 15m DOWN | -0.80% (-2.25$) | SL:0.8% | 25m | setup failed structure and hit SL
+
+============================================================
+PROMPT FOR GEMINI:
+ช่วยวิเคราะห์รายงาน V2 ด้านบน (QuantStats, DuckDB ชั่วโมงเลือดไหล, Shadow Veto Audit, และ Breakeven Audit)
+แล้วเสนอวิธีปรับปรุง helper/risk_guard.py, instructions.txt และค่าใน .yml ให้ Profit Factor > 1.5 และ MaxDD ต่ำลง
+============================================================

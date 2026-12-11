@@ -1,0 +1,24 @@
+[
+  {
+    "ref_id": "REF-SCALP-15M-20261211_104647",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-11 11:12:00",
+    "symbol": "BTCUSDT",
+    "interval": "15m",
+    "side": "down",
+    "entry": 46573.04,
+    "tp": 45934.5,
+    "sl": 46945.86,
+    "pnl_pct": -0.8,
+    "pnl_usd": -2.25,
+    "tp_dist_pct": 1.37,
+    "sl_dist_pct": 0.8,
+    "rr": 1.71,
+    "duration_mins": 25,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 44.6,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "setup failed structure and hit SL"
+  }
+]

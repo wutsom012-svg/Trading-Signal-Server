@@ -1,2 +1,2 @@
-ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path
-REF-SCALP-15M-20261211_104647,04eab760-d59c-4b44-bfa3-76e6bf7a3ad8,2026-12-11 10:46:47,scalp,15m,BTCUSDT,DOWN,46573.04,45934.5,46945.86,0.0,1.71,-,PENDING,0.0,-,charts/scalp/15m/BTCUSDT/REF-SCALP-15M-20261211_104647_BTCUSDT_DOWN.png
+ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path,pnl_usd,fee_usd,balance_after
+REF-SCALP-15M-20261211_104647,04eab760-d59c-4b44-bfa3-76e6bf7a3ad8,2026-12-11 10:46:47,scalp,15m,BTCUSDT,DOWN,46573.04,45934.5,46945.86,0.0,1.71,-,LOSS,-0.8,2026-12-11 11:12:00,charts/scalp/15m/BTCUSDT/REF-SCALP-15M-20261211_104647_BTCUSDT_DOWN.png,-2.25,0.25,97.75
