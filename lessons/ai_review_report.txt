@@ -1,24 +1,25 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 15:38:50 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 16:38:40 TH)
 ============================================================
-Total Closed Trades : 3 (WIN: 1 | LOSS: 2 | Win Rate: 33.3%)
-Paper Portfolio     : $100.00 -> $98.64 (-1.36$ / -1.36%)
-Total Fees Paid     : -$0.72
-QuantStats Metrics  : Profit Factor 0.7 | Payoff 1.39 | MaxDD 2.25% | Half-Kelly 0.0%
+Total Closed Trades : 4 (WIN: 1 | LOSS: 3 | Win Rate: 25.0%)
+Paper Portfolio     : $100.00 -> $96.59 (-3.41$ / -3.41%)
+Total Fees Paid     : -$0.80
+QuantStats Metrics  : Profit Factor 0.48 | Payoff 1.44 | MaxDD 4.25% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
   BTCUSDT  (15m): 1W / 2L (WR: 33.3%) | Net: -1.36$ | Fee: -$0.72
+  XAUUSD   (1h ): 0W / 1L (WR: 0.0%) | Net: -2.05$ | Fee: -$0.08
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 1W / 2L (WR: 33.3%) | Net PnL: -1.36$
+  DOWN: 1W / 3L (WR: 25.0%) | Net PnL: -3.41$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
-  (No recurring bleeding hours detected yet)
+  • 15:00 TH | 2 trades | WR: 0.0% | Net: -4.29$
 
---- VETO-FIRST SHADOW AUDIT (Blocked: 7 | Approved Live: 6) ---
-  🛡️ [5x] VETO4_LOW_RR
+--- VETO-FIRST SHADOW AUDIT (Blocked: 8 | Approved Live: 7) ---
+  🛡️ [6x] VETO4_LOW_RR
   🛡️ [2x] VETO2_RSI_OVERSOLD
   🛡️ [2x] VETO2_STRETCHED_BELOW_BB_LOWER
   🛡️ [1x] VETO1_LOW_ADX
@@ -30,12 +31,13 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
   Recent 8 WIN Cases:
     • REF-SCALP-15M-20261211_113157 | BTCUSDT 15m DOWN | +1.36% (+3.13$) | RR 1.72 | 196m | clean counter-EMA bounce/fade; strong RR (1.72)
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 2) ---
-  - [1x] setup failed structure and hit SL
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 3) ---
+  - [2x] setup failed structure and hit SL
   - [1x] entered DOWN at oversold RSI (35.0)
   Recent 10 LOSS Cases:
     • REF-SCALP-15M-20261211_104647 | BTCUSDT 15m DOWN | -0.80% (-2.25$) | SL:0.8% | 25m | setup failed structure and hit SL
     • REF-SCALP-15M-20261211_150207 | BTCUSDT 15m DOWN | -0.91% (-2.24$) | SL:0.91% | 32m | entered DOWN at oversold RSI (35.0)
+    • REF-HYBRID-1H-20261211_150153 | XAUUSD 1h DOWN | -1.01% (-2.05$) | SL:1.01% | 73m | setup failed structure and hit SL
 
 ============================================================
 PROMPT FOR GEMINI:

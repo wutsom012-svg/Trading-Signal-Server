@@ -42,5 +42,27 @@
     "rsi_zone": "oversold",
     "be_would_save": false,
     "lesson": "entered DOWN at oversold RSI (35.0)"
+  },
+  {
+    "ref_id": "REF-HYBRID-1H-20261211_150153",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-11 16:15:00",
+    "symbol": "XAUUSD",
+    "interval": "1h",
+    "side": "down",
+    "entry": 3716.1,
+    "tp": 3647.0,
+    "sl": 3753.5,
+    "pnl_pct": -1.01,
+    "pnl_usd": -2.05,
+    "tp_dist_pct": 1.86,
+    "sl_dist_pct": 1.01,
+    "rr": 1.84,
+    "duration_mins": 73,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 46.7,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "setup failed structure and hit SL"
   }
 ]
