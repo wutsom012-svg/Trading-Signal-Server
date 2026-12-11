@@ -1,19 +1,19 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 16:53:45 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-11 17:08:51 TH)
 ============================================================
-Total Closed Trades : 5 (WIN: 1 | LOSS: 4 | Win Rate: 20.0%)
-Paper Portfolio     : $100.00 -> $96.43 (-3.57$ / -3.57%)
-Total Fees Paid     : -$1.04
-QuantStats Metrics  : Profit Factor 0.36 | Payoff 1.43 | MaxDD 4.41% | Half-Kelly 0.0%
-Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
+Total Closed Trades : 7 (WIN: 1 | LOSS: 6 | Win Rate: 14.3%)
+Paper Portfolio     : $100.00 -> $92.15 (-7.85$ / -7.85%)
+Total Fees Paid     : -$1.51
+QuantStats Metrics  : Profit Factor 0.24 | Payoff 1.44 | MaxDD 8.65% | Half-Kelly 0.0%
+Breakeven Audit     : 2 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 1W / 3L (WR: 25.0%) | Net: -3.57$ | Fee: -$0.96
+  BTCUSDT  (15m): 1W / 5L (WR: 16.7%) | Net: -7.86$ | Fee: -$1.43
   XAUUSD   (1h ): 0W / 1L (WR: 0.0%) | Net: -2.05$ | Fee: -$0.08
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
-  DOWN: 1W / 4L (WR: 20.0%) | Net PnL: -5.62$
+  DOWN: 1W / 6L (WR: 14.3%) | Net PnL: -9.91$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   • 15:00 TH | 2 trades | WR: 0.0% | Net: -4.29$
@@ -31,14 +31,17 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
   Recent 8 WIN Cases:
     • REF-SCALP-15M-20261211_113157 | BTCUSDT 15m DOWN | +1.36% (+3.13$) | RR 1.72 | 196m | clean counter-EMA bounce/fade; strong RR (1.72)
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 4) ---
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 6) ---
   - [3x] setup failed structure and hit SL
+  - [2x] reached >=55% TP before reversing (Breakeven would save)
   - [1x] entered DOWN at oversold RSI (35.0)
   Recent 10 LOSS Cases:
     • REF-SCALP-15M-20261211_104647 | BTCUSDT 15m DOWN | -0.80% (-2.25$) | SL:0.8% | 25m | setup failed structure and hit SL
     • REF-SCALP-15M-20261211_150207 | BTCUSDT 15m DOWN | -0.91% (-2.24$) | SL:0.91% | 32m | entered DOWN at oversold RSI (35.0)
     • REF-HYBRID-1H-20261211_150153 | XAUUSD 1h DOWN | -1.01% (-2.05$) | SL:1.01% | 73m | setup failed structure and hit SL
     • REF-SCALP-15M-20261211_160148 | BTCUSDT 15m DOWN | -0.84% (-2.21$) | SL:0.84% | 49m | setup failed structure and hit SL
+    • REF-SCALP-15M-20261211_121651 | BTCUSDT 15m DOWN | -0.81% (-2.17$) | SL:0.81% | 283m | reached >=55% TP before reversing (Breakeven would save)
+    • REF-SCALP-15M-20261211_131659 | BTCUSDT 15m DOWN | -0.81% (-2.12$) | SL:0.81% | 225m | reached >=55% TP before reversing (Breakeven would save)
 
 ============================================================
 PROMPT FOR GEMINI:
