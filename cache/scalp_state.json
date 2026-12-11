@@ -1,6 +1,8 @@
 {
   "last_analyzed": {
-    "BTCUSDT_15m": "candle:2026-12-11 10:15:00"
+    "BTCUSDT_15m": "candle:2026-12-11 10:30:00"
   },
-  "last_sent_ts": {}
+  "last_sent_ts": {
+    "BTCUSDT_15m": 1796960807.4965565
+  }
 }
