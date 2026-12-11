@@ -206,7 +206,6 @@ def invoke_scalp(args, symbol: str, active_provider: str, active_model: str) -> 
         "--higher-timeframes", *args.higher_tf,
         "--preprocessors", "fibonacci", "price_change", "market_context",
         "--inference-skill", args.skill,
-        "--prompt-files", "prompts/scalp_5m_safe.txt",
         "--iterations", "1",
         "--confidence-threshold", str(args.conf),
         "--gain-ratio-threshold", str(args.gain),
