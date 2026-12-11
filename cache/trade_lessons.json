@@ -20,5 +20,27 @@
     "rsi_zone": "neutral",
     "be_would_save": false,
     "lesson": "setup failed structure and hit SL"
+  },
+  {
+    "ref_id": "REF-SCALP-15M-20261211_150207",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-11 15:35:00",
+    "symbol": "BTCUSDT",
+    "interval": "15m",
+    "side": "down",
+    "entry": 46379.9,
+    "tp": 45600.0,
+    "sl": 46800.0,
+    "pnl_pct": -0.91,
+    "pnl_usd": -2.24,
+    "tp_dist_pct": 1.68,
+    "sl_dist_pct": 0.91,
+    "rr": 1.85,
+    "duration_mins": 32,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 35.0,
+    "rsi_zone": "oversold",
+    "be_would_save": false,
+    "lesson": "entered DOWN at oversold RSI (35.0)"
   }
 ]
