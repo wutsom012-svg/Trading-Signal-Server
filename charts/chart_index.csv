@@ -1,0 +1,2 @@
+ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path
+REF-SCALP-15M-20261213_000200,f4cff5de-f002-4b0d-b83e-9805a3fc0abc,2026-12-13 00:02:00,scalp,15m,BTCUSDT,UP,47956.17,49275.0,47225.0,0.0,1.8,-,PENDING,0.0,-,charts/scalp/15m/BTCUSDT/REF-SCALP-15M-20261213_000200_BTCUSDT_UP.png
