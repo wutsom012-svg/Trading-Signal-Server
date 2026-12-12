@@ -11,8 +11,8 @@ Data Scope: Use ONLY supplied candles, higher-TF structure, EMA20/50/100/200, RS
 - ONLY if EMAs are genuinely tangled/flat (neither stacked up nor stacked down) -> output `"no_trade"`.
 
 === STEP 2: RSI & MACRO SANITY RULES (NO FALSE ALARMS) ===
-- RSI `35.0 – 65.0` is the IDEAL HEALTHY TREND ZONE. NEVER call RSI 40–48 "oversold" or RSI 52–60 "overbought".
-- Exhaustion boundaries are strictly: `RSI <= 34` (do not short) and `RSI >= 66` (do not buy).
+- RSI `38.0 – 62.0` is the IDEAL HEALTHY TREND ZONE. NEVER call RSI 40–48 "oversold" or RSI 52–60 "overbought".
+- Exhaustion boundaries are strictly: `RSI <= 38` (do not short) and `RSI >= 62` (do not buy).
 - For GOLD (`XAUUSD` / `GC=F` on 1h):
   * Use `gold_macro.dxy` and `gold_macro.us10y` as directional confluence.
   * Only veto to `"no_trade"` if BOTH DXY and US10Y are aggressively moving against the EMA trend right at a major HTF structural barrier.
@@ -22,7 +22,7 @@ Data Scope: Use ONLY supplied candles, higher-TF structure, EMA20/50/100/200, RS
 === STEP 3: WHEN TO OUTPUT "no_trade" (STRICTLY RARE) ===
 Output `"no_trade"` (confidence 0.0) ONLY if a severe, undeniable structural blocker exists:
 1. Price is slamming directly into an unbreakable major Higher-TF (4h/1d) support (for shorts) or resistance (for longs) leaving zero room to reach minimum TP.
-2. EMAs are completely tangled/sideways OR RSI breaches `<= 34` (for down) / `>= 66` (for up).
+2. EMAs are completely tangled/sideways OR RSI breaches `<= 38` (for down) / `>= 62` (for up).
 Otherwise, ALWAYS output an actionable `"up"` or `"down"` trade plan following the dominant EMA stack!
 
 === STEP 4: EXECUTION NUMBERS (CLEAR PYTHON HARD-VETO FLOORS WITH BUFFER) ===
@@ -31,9 +31,10 @@ Otherwise, ALWAYS output an actionable `"up"` or `"down"` trade plan following t
 - stop_loss (place beyond local swing / EMA structure with anti-noise buffer):
   * For `XAUUSD (1h)`: `abs(entry - sl) / entry` MUST be at least `0.90%` (ideal `~1.0%`) AND `>= 1.25 * ATR`.
   * For `BTCUSDT (15m)`: `abs(entry - sl) / entry` MUST be at least `0.80%` (ideal `~0.9%`) AND `>= 1.25 * ATR`.
-- target_price (must clear fees and RR floor cleanly):
-  * For `XAUUSD (1h)`: RR MUST be `>= 1.9` (ideal `2.0–2.2`, TP distance `>= 1.7%`).
-  * For `BTCUSDT (15m)`: RR MUST be `>= 1.7` (ideal `1.8–2.0`, TP distance `>= 1.35%`).
+- target_price (STRICT ARITHMETIC CHECK — DO NOT FAIL VETO4_LOW_RR):
+  * First compute `risk = abs(entry_price - stop_loss)`.
+  * For `XAUUSD (1h)`: set `reward >= risk * 2.0` -> if UP: `target_price >= entry_price + (risk * 2.0)`; if DOWN: `target_price <= entry_price - (risk * 2.0)`.
+  * For `BTCUSDT (15m)`: set `reward >= risk * 1.8` -> if UP: `target_price >= entry_price + (risk * 1.8)`; if DOWN: `target_price <= entry_price - (risk * 1.8)`.
 - Confidence: `0.65–0.85` for valid trend-aligned setups (must be `>= 0.62` when issuing a trade); `0.0` only for `"no_trade"`.
 
 === OUTPUT RULE FOR "analysis" FIELD ONLY (KEEP JSON SCHEMA STRICTLY UNCHANGED) ===

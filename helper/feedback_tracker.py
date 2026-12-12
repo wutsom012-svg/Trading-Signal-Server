@@ -661,29 +661,39 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         future_bars = eval_df[eval_df["time"] >= start_time]
 
         be_trigger_price = entry + (tp - entry) * 0.55
+        is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F"}
+        be_buf = 0.0006 if is_gold_sym else 0.0012
+        be_sl_price = entry * (1.0 + be_buf) if side == "up" else entry * (1.0 - be_buf)
+        active_sl = sl
         reached_be_zone = False
         outcome, hit_time, pnl_pct = None, "-", 0.0
 
         for _, bar in future_bars.iterrows():
             high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
             if side == "up":
-                if low_p <= sl:
-                    outcome, pnl_pct, hit_time = "LOSS", ((sl - entry) / entry) * 100.0, b_time
+                if low_p <= active_sl:
+                    outcome = "BE" if reached_be_zone else "LOSS"
+                    pnl_pct = ((active_sl - entry) / entry) * 100.0
+                    hit_time = b_time
                     break
                 if high_p >= tp:
                     outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
                     break
-                if high_p >= be_trigger_price:
+                if not reached_be_zone and high_p >= be_trigger_price:
                     reached_be_zone = True
+                    active_sl = be_sl_price
             elif side == "down":
-                if high_p >= sl:
-                    outcome, pnl_pct, hit_time = "LOSS", ((entry - sl) / entry) * 100.0, b_time
+                if high_p >= active_sl:
+                    outcome = "BE" if reached_be_zone else "LOSS"
+                    pnl_pct = ((entry - active_sl) / entry) * 100.0
+                    hit_time = b_time
                     break
                 if low_p <= tp:
                     outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
                     break
-                if low_p <= be_trigger_price:
+                if not reached_be_zone and low_p <= be_trigger_price:
                     reached_be_zone = True
+                    active_sl = be_sl_price
 
         if outcome:
             _, sym_risk_pct, sym_leverage, sym_fee_pct = _get_paper_config(sym)
@@ -713,11 +723,12 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     candle_cache[tf_key] = _get_eval_candles(sym, tf)
                 except Exception:
                     candle_cache[tf_key] = eval_df
-            _record_trade_case(
-                outcome, ref_id, sym, tf, side, entry, tp, sl,
-                pnl_pct, net_pnl_usd, sig_time, hit_time, candle_cache[tf_key],
-                be_would_save=(outcome == "LOSS" and reached_be_zone),
-            )
+            if outcome in ("WIN", "LOSS"):
+                _record_trade_case(
+                    outcome, ref_id, sym, tf, side, entry, tp, sl,
+                    pnl_pct, net_pnl_usd, sig_time, hit_time, candle_cache[tf_key],
+                    be_would_save=False,
+                )
 
             chart_rel = str(row.get("chart_path", ""))
             chart_full = BASE_DIR / chart_rel if chart_rel else None
@@ -729,8 +740,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             total_done = wins_now + losses_now
             wr = (wins_now / total_done * 100.0) if total_done > 0 else 0.0
 
-            icon = "✅" if outcome == "WIN" else "❌"
-            result_th = "ชนะถึงเป้า TP" if outcome == "WIN" else "พลาดโดน SL"
+            icon = "✅" if outcome == "WIN" else ("🛡️" if outcome == "BE" else "❌")
+            result_th = "ชนะถึงเป้า TP" if outcome == "WIN" else ("บังทุนเสมอตัว (Breakeven)" if outcome == "BE" else "พลาดโดน SL")
             be_note = "\n🛡️ (หมายเหตุ: วิ่งเกิน 55% TP แล้วกลับตัว)" if (outcome == "LOSS" and reached_be_zone) else ""
             msg = (
                 f"{icon} FEEDBACK ผลลัพธ์สัญญาณ\n"
