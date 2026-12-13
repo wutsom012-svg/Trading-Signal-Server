@@ -1,17 +1,17 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-13 17:08:48 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-13 17:38:49 TH)
 ============================================================
-Total Closed Trades : 1 (WIN: 0 | LOSS: 1 | Win Rate: 0.0%)
-Paper Portfolio     : $100.00 -> $97.80 (-2.20$ / -2.20%)
-Total Fees Paid     : -$0.25
-QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 2.2% | Half-Kelly 0.0%
+Total Closed Trades : 2 (WIN: 0 | LOSS: 2 | Win Rate: 0.0%)
+Paper Portfolio     : $100.00 -> $95.67 (-4.33$ / -4.33%)
+Total Fees Paid     : -$0.45
+QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 4.33% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 0W / 1L (WR: 0.0%) | Net: -2.25$ | Fee: -$0.25
+  BTCUSDT  (15m): 0W / 2L (WR: 0.0%) | Net: -4.41$ | Fee: -$0.45
 
 --- PERFORMANCE BY SIDE ---
-  UP  : 0W / 1L (WR: 0.0%) | Net PnL: -2.25$
+  UP  : 0W / 2L (WR: 0.0%) | Net PnL: -4.41$
   DOWN: 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
@@ -26,10 +26,12 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 --- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
   (No WIN cases recorded yet)
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 1) ---
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 2) ---
   - [1x] setup failed structure and hit SL
+  - [1x] UP below EMA20 (counter-trend)
   Recent 10 LOSS Cases:
     • REF-SCALP-15M-20261213_153155 | BTCUSDT 15m UP | -0.80% (-2.25$) | SL:0.8% | 93m | setup failed structure and hit SL
+    • REF-SCALP-15M-20261213_170150 | BTCUSDT 15m UP | -0.98% (-2.16$) | SL:0.98% | 32m | UP below EMA20 (counter-trend)
 
 ============================================================
 PROMPT FOR GEMINI:
