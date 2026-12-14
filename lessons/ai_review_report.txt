@@ -1,18 +1,18 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-14 22:23:46 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-15 05:38:51 TH)
 ============================================================
-Total Closed Trades : 4 (WIN: 0 | LOSS: 4 | Win Rate: 0.0%)
-Paper Portfolio     : $100.00 -> $93.52 (-6.48$ / -6.48%)
-Total Fees Paid     : -$0.81
-QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 6.48% | Half-Kelly 0.0%
+Total Closed Trades : 6 (WIN: 2 | LOSS: 4 | Win Rate: 33.3%)
+Paper Portfolio     : $100.00 -> $99.91 (-0.09$ / -0.09%)
+Total Fees Paid     : -$1.11
+QuantStats Metrics  : Profit Factor 0.74 | Payoff 1.49 | MaxDD 6.48% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 0W / 4L (WR: 0.0%) | Net: -8.60$ | Fee: -$0.81
+  BTCUSDT  (15m): 2W / 4L (WR: 33.3%) | Net: -2.21$ | Fee: -$1.11
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 3L (WR: 0.0%) | Net PnL: -6.45$
-  DOWN: 0W / 1L (WR: 0.0%) | Net PnL: -2.15$
+  DOWN: 2W / 1L (WR: 66.7%) | Net PnL: +4.24$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   (No recurring bleeding hours detected yet)
@@ -24,8 +24,13 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
   🛡️ [3x] VETO4_LOW_RR
   🛡️ [1x] VETO2_STRETCHED_BELOW_BB_LOWER
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
-  (No WIN cases recorded yet)
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 2) ---
+  + [2x] trend-aligned with EMA20
+  + [1x] strong RR (1.72)
+  + [1x] strong RR (1.81)
+  Recent 8 WIN Cases:
+    • REF-SCALP-15M-20261214_190156 | BTCUSDT 15m DOWN | +2.29% (+3.07$) | RR 1.72 | 628m | trend-aligned with EMA20; strong RR (1.72)
+    • REF-SCALP-15M-20261214_211650 | BTCUSDT 15m DOWN | +2.13% (+3.32$) | RR 1.81 | 493m | trend-aligned with EMA20; strong RR (1.81)
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 4) ---
   - [2x] setup failed structure and hit SL
