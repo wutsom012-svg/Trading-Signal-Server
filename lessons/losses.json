@@ -64,5 +64,27 @@
     "rsi_zone": "overbought",
     "be_would_save": false,
     "lesson": "entered UP at overbought RSI (68.1)"
+  },
+  {
+    "ref_id": "REF-SCALP-15M-20261214_200441",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-14 22:17:00",
+    "symbol": "BTCUSDT",
+    "interval": "15m",
+    "side": "down",
+    "entry": 46836.2,
+    "tp": 46161.6,
+    "sl": 47211.0,
+    "pnl_pct": -0.8,
+    "pnl_usd": -2.15,
+    "tp_dist_pct": 1.44,
+    "sl_dist_pct": 0.8,
+    "rr": 1.8,
+    "duration_mins": 132,
+    "trend_tag": "below_ema20",
+    "rsi_at_entry": 46.7,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "setup failed structure and hit SL"
   }
 ]
