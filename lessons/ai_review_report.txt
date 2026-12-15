@@ -1,8 +1,8 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-15 05:53:46 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-15 15:38:46 TH)
 ============================================================
 Total Closed Trades : 7 (WIN: 3 | LOSS: 4 | Win Rate: 42.9%)
-Paper Portfolio     : $100.00 -> $103.37 (+3.37$ / +3.37%)
+Paper Portfolio     : $100.00 -> $99.95 (-0.05$ / -0.05%)
 Total Fees Paid     : -$1.22
 QuantStats Metrics  : Profit Factor 1.15 | Payoff 1.53 | MaxDD 9.53% | Half-Kelly 2.75%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
@@ -17,10 +17,10 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   (No recurring bleeding hours detected yet)
 
---- VETO-FIRST SHADOW AUDIT (Blocked: 23 | Approved Live: 10) ---
+--- VETO-FIRST SHADOW AUDIT (Blocked: 24 | Approved Live: 12) ---
   🛡️ [14x] VETO3_TIGHT_SL
   🛡️ [12x] VETO1_COUNTER_EMA_UPTREND
-  🛡️ [5x] VETO2_RSI_OVERSOLD
+  🛡️ [6x] VETO2_RSI_OVERSOLD
   🛡️ [3x] VETO4_LOW_RR
   🛡️ [1x] VETO2_STRETCHED_BELOW_BB_LOWER
 
