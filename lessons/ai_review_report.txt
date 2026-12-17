@@ -1,26 +1,26 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-17 07:38:38 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-17 08:38:42 TH)
 ============================================================
-Total Closed Trades : 14 (WIN: 4 | LOSS: 10 | Win Rate: 28.6%)
-Paper Portfolio     : $100.00 -> $92.76 (-7.24$ / -7.24%)
-Total Fees Paid     : -$2.19
-QuantStats Metrics  : Profit Factor 0.62 | Payoff 1.55 | MaxDD 12.18% | Half-Kelly 0.0%
+Total Closed Trades : 15 (WIN: 4 | LOSS: 11 | Win Rate: 26.7%)
+Paper Portfolio     : $100.00 -> $90.83 (-9.17$ / -9.17%)
+Total Fees Paid     : -$2.25
+QuantStats Metrics  : Profit Factor 0.57 | Payoff 1.56 | MaxDD 12.18% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 4W / 10L (WR: 28.6%) | Net: -7.96$ | Fee: -$2.19
+  BTCUSDT  (15m): 4W / 11L (WR: 26.7%) | Net: -9.88$ | Fee: -$2.25
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 3L (WR: 0.0%) | Net PnL: -6.45$
-  DOWN: 4W / 7L (WR: 36.4%) | Net PnL: -1.51$
+  DOWN: 4W / 8L (WR: 33.3%) | Net PnL: -3.43$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   • 15:00 TH | 2 trades | WR: 0.0% | Net: -4.31$
   • 17:00 TH | 2 trades | WR: 0.0% | Net: -4.24$
   • 02:00 TH | 2 trades | WR: 0.0% | Net: -4.08$
 
---- VETO-FIRST SHADOW AUDIT (Blocked: 32 | Approved Live: 21) ---
-  🛡️ [18x] VETO3_TIGHT_SL
+--- VETO-FIRST SHADOW AUDIT (Blocked: 33 | Approved Live: 21) ---
+  🛡️ [19x] VETO3_TIGHT_SL
   🛡️ [12x] VETO1_COUNTER_EMA_UPTREND
   🛡️ [6x] VETO2_RSI_OVERSOLD
   🛡️ [5x] VETO4_LOW_RR
@@ -39,13 +39,12 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
     • REF-SCALP-15M-20261214_181701 | BTCUSDT 15m DOWN | +3.21% (+3.46$) | RR 1.78 | 687m | trend-aligned with EMA20; strong RR (1.78)
     • REF-SCALP-15M-20261216_193206 | BTCUSDT 15m DOWN | +1.65% (+3.06$) | RR 1.77 | 106m | clean counter-EMA bounce/fade; strong RR (1.77)
 
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 10) ---
-  - [4x] setup failed structure and hit SL
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 11) ---
+  - [5x] setup failed structure and hit SL
   - [4x] DOWN above EMA20 (counter-trend)
   - [1x] UP below EMA20 (counter-trend)
   - [1x] entered UP at overbought RSI (68.1)
   Recent 10 LOSS Cases:
-    • REF-SCALP-15M-20261213_153155 | BTCUSDT 15m UP | -0.80% (-2.25$) | SL:0.8% | 93m | setup failed structure and hit SL
     • REF-SCALP-15M-20261213_170150 | BTCUSDT 15m UP | -0.98% (-2.16$) | SL:0.98% | 32m | UP below EMA20 (counter-trend)
     • REF-SCALP-15M-20261213_140154 | BTCUSDT 15m UP | -1.56% (-2.04$) | SL:1.56% | 303m | entered UP at overbought RSI (68.1)
     • REF-SCALP-15M-20261214_200441 | BTCUSDT 15m DOWN | -0.80% (-2.15$) | SL:0.8% | 132m | setup failed structure and hit SL
@@ -55,6 +54,7 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
     • REF-SCALP-15M-20261216_081711 | BTCUSDT 15m DOWN | -1.18% (-2.03$) | SL:1.18% | 162m | setup failed structure and hit SL
     • REF-SCALP-15M-20261217_024655 | BTCUSDT 15m DOWN | -0.90% (-2.11$) | SL:0.9% | 49m | DOWN above EMA20 (counter-trend)
     • REF-SCALP-15M-20261217_020205 | BTCUSDT 15m DOWN | -1.67% (-1.97$) | SL:1.67% | 143m | DOWN above EMA20 (counter-trend)
+    • REF-SCALP-15M-20261216_181716 | BTCUSDT 15m DOWN | -3.00% (-1.92$) | SL:3.0% | 857m | setup failed structure and hit SL
 
 ============================================================
 PROMPT FOR GEMINI:
