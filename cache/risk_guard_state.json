@@ -1,4 +1,4 @@
 {
-  "pause_until": "2026-12-18T11:20:00",
-  "reason": "StoplossGuard: แพ้ติดกัน 3 ไม้ พัก 6 ชม."
+  "pause_until": "2026-12-19T00:05:00",
+  "reason": "Daily MaxDrawdown: วันนี้ติดลบ -6.05$ (เกินเพดาน -5%)"
 }
