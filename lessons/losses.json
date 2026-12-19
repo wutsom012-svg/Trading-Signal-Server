@@ -306,5 +306,27 @@
     "rsi_zone": "neutral",
     "be_would_save": false,
     "lesson": "UP below EMA20 (counter-trend)"
+  },
+  {
+    "ref_id": "REF-SCALP-15M-20261219_180201",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-20 00:25:00",
+    "symbol": "BTCUSDT",
+    "interval": "15m",
+    "side": "up",
+    "entry": 47229.27,
+    "tp": 48183.86,
+    "sl": 46698.81,
+    "pnl_pct": -1.12,
+    "pnl_usd": -1.93,
+    "tp_dist_pct": 2.02,
+    "sl_dist_pct": 1.12,
+    "rr": 1.8,
+    "duration_mins": 382,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 53.0,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "setup failed structure and hit SL"
   }
 ]
