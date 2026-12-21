@@ -1,18 +1,18 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 09:23:46 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 10:23:48 TH)
 ============================================================
-Total Closed Trades : 23 (WIN: 4 | LOSS: 19 | Win Rate: 17.4%)
-Paper Portfolio     : $100.00 -> $81.31 (-18.69$ / -18.69%)
-Total Fees Paid     : -$3.50
-QuantStats Metrics  : Profit Factor 0.34 | Payoff 1.61 | MaxDD 21.4% | Half-Kelly 0.0%
+Total Closed Trades : 24 (WIN: 5 | LOSS: 19 | Win Rate: 20.8%)
+Paper Portfolio     : $100.00 -> $84.05 (-15.95$ / -15.95%)
+Total Fees Paid     : -$3.69
+QuantStats Metrics  : Profit Factor 0.41 | Payoff 1.56 | MaxDD 21.4% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 4W / 19L (WR: 17.4%) | Net: -25.15$ | Fee: -$3.50
+  BTCUSDT  (15m): 5W / 19L (WR: 20.8%) | Net: -22.41$ | Fee: -$3.69
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 8L (WR: 0.0%) | Net PnL: -16.27$
-  DOWN: 4W / 11L (WR: 26.7%) | Net PnL: -8.88$
+  DOWN: 5W / 11L (WR: 31.2%) | Net PnL: -6.14$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   • 15:00 TH | 3 trades | WR: 0.0% | Net: -6.18$
@@ -29,17 +29,18 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
   🛡️ [4x] VETO1_COUNTER_EMA_DOWNTREND
   🛡️ [4x] VETO1_EMA_SIDEWAYS
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 4) ---
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 5) ---
   + [3x] trend-aligned with EMA20
+  + [2x] clean counter-EMA bounce/fade
   + [1x] strong RR (1.72)
   + [1x] strong RR (1.81)
   + [1x] strong RR (1.78)
-  + [1x] clean counter-EMA bounce/fade
   Recent 8 WIN Cases:
     • REF-SCALP-15M-20261214_190156 | BTCUSDT 15m DOWN | +2.29% (+3.07$) | RR 1.72 | 628m | trend-aligned with EMA20; strong RR (1.72)
     • REF-SCALP-15M-20261214_211650 | BTCUSDT 15m DOWN | +2.13% (+3.32$) | RR 1.81 | 493m | trend-aligned with EMA20; strong RR (1.81)
     • REF-SCALP-15M-20261214_181701 | BTCUSDT 15m DOWN | +3.21% (+3.46$) | RR 1.78 | 687m | trend-aligned with EMA20; strong RR (1.78)
     • REF-SCALP-15M-20261216_193206 | BTCUSDT 15m DOWN | +1.65% (+3.06$) | RR 1.77 | 106m | clean counter-EMA bounce/fade; strong RR (1.77)
+    • REF-SCALP-15M-20261221_091713 | BTCUSDT 15m DOWN | +1.51% (+2.74$) | RR 1.8 | 37m | clean counter-EMA bounce/fade; strong RR (1.8); clean TP hit in 37m
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 19) ---
   - [10x] setup failed structure and hit SL
