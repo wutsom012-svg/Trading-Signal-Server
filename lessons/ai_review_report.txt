@@ -1,27 +1,27 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 18:08:49 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 21:54:11 TH)
 ============================================================
-Total Closed Trades : 26 (WIN: 7 | LOSS: 19 | Win Rate: 26.9%)
-Paper Portfolio     : $100.00 -> $89.52 (-10.48$ / -10.48%)
-Total Fees Paid     : -$4.03
-QuantStats Metrics  : Profit Factor 0.55 | Payoff 1.51 | MaxDD 21.4% | Half-Kelly 0.0%
+Total Closed Trades : 28 (WIN: 9 | LOSS: 19 | Win Rate: 32.1%)
+Paper Portfolio     : $100.00 -> $95.83 (-4.17$ / -4.17%)
+Total Fees Paid     : -$4.30
+QuantStats Metrics  : Profit Factor 0.72 | Payoff 1.52 | MaxDD 21.4% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
 
 --- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 7W / 19L (WR: 26.9%) | Net: -16.94$ | Fee: -$4.03
+  BTCUSDT  (15m): 9W / 19L (WR: 32.1%) | Net: -10.62$ | Fee: -$4.30
 
 --- PERFORMANCE BY SIDE ---
   UP  : 0W / 8L (WR: 0.0%) | Net PnL: -16.27$
-  DOWN: 7W / 11L (WR: 38.9%) | Net PnL: -0.67$
+  DOWN: 9W / 11L (WR: 45.0%) | Net PnL: +5.65$
 
 --- DUCKDB HOURLY LEAKAGE (TH TIME) ---
   • 15:00 TH | 3 trades | WR: 0.0% | Net: -6.18$
   • 17:00 TH | 3 trades | WR: 0.0% | Net: -6.03$
   • 02:00 TH | 3 trades | WR: 0.0% | Net: -6.02$
-  • 16:00 TH | 2 trades | WR: 0.0% | Net: -3.86$
   • 18:00 TH | 4 trades | WR: 25.0% | Net: -2.18$
+  • 16:00 TH | 3 trades | WR: 33.3% | Net: -0.76$
 
---- VETO-FIRST SHADOW AUDIT (Blocked: 71 | Approved Live: 37) ---
+--- VETO-FIRST SHADOW AUDIT (Blocked: 71 | Approved Live: 39) ---
   🛡️ [53x] VETO3_TIGHT_SL
   🛡️ [13x] VETO1_COUNTER_EMA_UPTREND
   🛡️ [11x] VETO4_LOW_RR
@@ -29,20 +29,21 @@ Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
   🛡️ [4x] VETO1_COUNTER_EMA_DOWNTREND
   🛡️ [4x] VETO1_EMA_SIDEWAYS
 
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 7) ---
-  + [4x] trend-aligned with EMA20
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 9) ---
+  + [6x] trend-aligned with EMA20
   + [3x] clean counter-EMA bounce/fade
+  + [2x] strong RR (1.78)
   + [2x] strong RR (1.8)
   + [1x] strong RR (1.72)
-  + [1x] strong RR (1.81)
   Recent 8 WIN Cases:
-    • REF-SCALP-15M-20261214_190156 | BTCUSDT 15m DOWN | +2.29% (+3.07$) | RR 1.72 | 628m | trend-aligned with EMA20; strong RR (1.72)
     • REF-SCALP-15M-20261214_211650 | BTCUSDT 15m DOWN | +2.13% (+3.32$) | RR 1.81 | 493m | trend-aligned with EMA20; strong RR (1.81)
     • REF-SCALP-15M-20261214_181701 | BTCUSDT 15m DOWN | +3.21% (+3.46$) | RR 1.78 | 687m | trend-aligned with EMA20; strong RR (1.78)
     • REF-SCALP-15M-20261216_193206 | BTCUSDT 15m DOWN | +1.65% (+3.06$) | RR 1.77 | 106m | clean counter-EMA bounce/fade; strong RR (1.77)
     • REF-SCALP-15M-20261221_091713 | BTCUSDT 15m DOWN | +1.51% (+2.74$) | RR 1.8 | 37m | clean counter-EMA bounce/fade; strong RR (1.8); clean TP hit in 37m
     • REF-SCALP-15M-20261221_130202 | BTCUSDT 15m DOWN | +1.62% (+2.53$) | RR 1.6 | 302m | trend-aligned with EMA20; strong RR (1.6)
     • REF-SCALP-15M-20261221_134720 | BTCUSDT 15m DOWN | +1.82% (+2.94$) | RR 1.8 | 257m | clean counter-EMA bounce/fade; strong RR (1.8)
+    • REF-SCALP-15M-20261220_164657 | BTCUSDT 15m DOWN | +3.62% (+3.10$) | RR 1.78 | 1723m | trend-aligned with EMA20; strong RR (1.78)
+    • REF-SCALP-15M-20261221_120203 | BTCUSDT 15m DOWN | +1.91% (+3.22$) | RR 1.84 | 577m | trend-aligned with EMA20; strong RR (1.84)
 
 --- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 19) ---
   - [10x] setup failed structure and hit SL
