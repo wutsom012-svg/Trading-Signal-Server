@@ -1,8 +1,8 @@
 ============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 22:08:54 TH)
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-21 22:23:51 TH)
 ============================================================
 Total Closed Trades : 28 (WIN: 9 | LOSS: 19 | Win Rate: 32.1%)
-Paper Portfolio     : $100.00 -> $89.56 (-10.44$ / -10.44%)
+Paper Portfolio     : $100.00 -> $89.59 (-10.41$ / -10.41%)
 Total Fees Paid     : -$4.30
 QuantStats Metrics  : Profit Factor 0.72 | Payoff 1.52 | MaxDD 21.4% | Half-Kelly 0.0%
 Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
