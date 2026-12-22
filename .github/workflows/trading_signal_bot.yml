@@ -6,7 +6,7 @@ on:
       mode:
         description: "🎯 เลือกโหมดการทำงาน (ค่าเริ่มต้น: AUTO_PRO ทอง + BTC)"
         type: choice
-        required: true
+        required: false
         default: "AUTO_PRO"
         options:
           - "AUTO_PRO"
@@ -17,7 +17,7 @@ on:
       gold_strategy:
         description: "🥇 สูตรเทรดทอง XAUUSD (ALL_PRO = รวม EMA + NY ORB + Asian Judas Sweep)"
         type: choice
-        required: true
+        required: false
         default: "ALL_PRO"
         options:
           - "ALL_PRO"
@@ -27,7 +27,7 @@ on:
       gold_interval:
         description: "⏱️ กรอบเวลาทอง XAUUSD (แนะนำ 1h หรือ 30m)"
         type: choice
-        required: true
+        required: false
         default: "1h"
         options:
           - "1h"
@@ -149,7 +149,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add charts/ lessons/ cache/ 2>/dev/null || true
+          git add charts/ 2>/dev/null || true
+          git add -f lessons/ cache/cause_effect_db.jsonl cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
             git commit -m "chore(bot): update V14 signals, charts & oracle memory"
             git pull --rebase origin main || true

@@ -45,7 +45,8 @@ def main():
             if args.summary_now:
                 summary_msg = (
                     f"📊 สรุปสถิติ Win Rate ปัจจุบัน ({now_th} TH)\n"
-                    f"• ไม้ที่จบแล้ว: {total_done} ไม้ (ชนะ {stats['wins']} / แพ้ {stats['losses']})\n"
+                    f"• ไม้ที่จบแล้ว: {total_done + stats.get('be', 0)} ไม้ (ชนะ {stats['wins']} / แพ้ {stats['losses']} / บังทุน BE {stats.get('be', 0)})\n"
+                    f"• พอร์ตจำลองล่าสุด: ${stats.get('balance', 100.0):.2f}\n"
                     f"• อัตราชนะ (Win Rate): {wr:.1f}%\n"
                     f"• กำลังวิ่งรอผล (PENDING): {stats['pending']} ไม้"
                 )

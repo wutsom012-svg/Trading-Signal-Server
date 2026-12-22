@@ -210,7 +210,7 @@ def _stamp_outcome_on_chart(chart_path: Path, outcome: str, pnl_pct: float, hit_
         img = Image.open(chart_path).convert("RGB")
         draw = ImageDraw.Draw(img)
         w, _ = img.size
-        badge_bg = (22, 163, 74) if outcome == "WIN" else (220, 38, 38)
+        badge_bg = (22, 163, 74) if outcome == "WIN" else ((37, 99, 235) if outcome == "BE" else (220, 38, 38))
         label = f" {outcome} ({pnl_pct:+.2f}%) @ {hit_time} "
         box_w = min(w - 16, max(250, len(label) * 7))
         draw.rectangle([w - box_w - 8, 6, w - 8, 30], fill=badge_bg)
@@ -795,6 +795,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         "new_closed": new_closed_count,
         "wins": int((df["status"] == "WIN").sum()),
         "losses": int((df["status"] == "LOSS").sum()),
+        "be": int((df["status"] == "BE").sum()),
         "pending": int((df["status"] == "PENDING").sum()),
         "balance": round(current_balance, 2),
     }
