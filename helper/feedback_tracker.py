@@ -715,6 +715,11 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "pnl_usd"] = round(net_pnl_usd, 2)
             df.at[idx, "fee_usd"] = round(fee_usd, 2)
             df.at[idx, "balance_after"] = round(current_balance, 2)
+        try:
+            from engine.cause_effect_memory import record_trade_outcome
+            record_trade_outcome(ref_id=str(row.get('ref_id', '')), symbol=sym, side=side, status=res_status, pnl_usd=pnl_usd)
+        except Exception:
+            pass
             new_closed_count += 1
 
             # Fixed Smart Cooldown: unlock immediately on WIN in both scalp & hybrid states
