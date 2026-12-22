@@ -13,29 +13,34 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ORACLE_META_FILE = BASE_DIR / "cache" / "last_oracle_meta.json"
 
 
-def _quick_gemini(prompt: str, json_mode: bool = False) -> str:
-    keys = get_free_gemini_keys()
+def _quick_gemini(prompt: str, json_mode: bool = False, role_tag: str = "Oracle") -> str:
+    import random
+    keys = list(get_free_gemini_keys())
     if not keys:
         return ""
+    random.shuffle(keys)
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1024},
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1200},
     }
     if json_mode:
         payload["generationConfig"]["responseMimeType"] = "application/json"
 
-    for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    # ใช้รุ่น 4 นำหน้า เพื่อเหตุ-ผลที่คมที่สุด แล้วค่อยไล่ลงรุ่น Flash เป็นตัวสำรอง
+    model_queue = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    for mdl in model_queue:
         for k in keys[:3]:
             try:
                 r = requests.post(
                     f"{API_BASE_DEFAULT}/{mdl}:generateContent?key={k}",
                     json=payload,
-                    timeout=22,
+                    timeout=25,
                 )
                 if r.status_code == 200:
                     parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
                     txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
                     if txt:
+                        print(f"🧠 [{role_tag}] วิเคราะห์สำเร็จด้วย {mdl}", flush=True)
                         return txt
             except Exception:
                 continue
@@ -97,7 +102,7 @@ def build_oracle_context(
         "4) RISK_CRITIC_WARNING (1 line: จุดเสี่ยง/ข่าวแดงที่อาจทำให้แพ้)\n\n"
         f"{bundle}"
     )
-    debate_txt = _quick_gemini(debate_prompt, json_mode=False)
+    debate_txt = _quick_gemini(debate_prompt, json_mode=False, role_tag="Oracle Debate")
 
     judge_prompt = (
         "You are the Chief Risk Judge. Based on the Bull/Bear debate, USD red-news alerts, and past trade mistakes below, "
@@ -105,7 +110,7 @@ def build_oracle_context(
         "\"oracle_summary_th\": \"สรุปเหตุ->ผลสั้นๆ 2 บรรทัด\", \"avoid_side\": \"UP|DOWN|NONE\"}\n\n"
         f"{debate_txt or bundle}"
     )
-    verdict_raw = _quick_gemini(judge_prompt, json_mode=True)
+    verdict_raw = _quick_gemini(judge_prompt, json_mode=True, role_tag="Oracle Judge")
     verdict_clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", verdict_raw.strip(), flags=re.IGNORECASE)
 
     return (

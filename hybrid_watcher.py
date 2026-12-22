@@ -49,21 +49,21 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
     if preferred_provider == "openrouter" and or_keys:
         return "openrouter", or_keys[0], preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free"), f"OpenRouter ({len(or_keys)})"
     if preferred_provider == "google" and gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         if "/" in model and not model.startswith("models/"):
-            model = "gemini-2.5-flash"
+            model = "gemini-4-helium"
         return "google", gg_keys[0], model, f"Google ({len(gg_keys)})"
 
     if (is_ds_model or rot_mode == "deepseek_first") and ds_keys:
         return "auto", ds_keys[0], preferred_model or env_vars.get("DEEPSEEK_MODEL", "deepseek-flash"), "Auto (deepseek_first)"
     if gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         if "/" in model and not model.startswith("models/"):
-            model = "gemini-2.5-flash"
+            model = "gemini-4-helium"
         return "auto", gg_keys[0], model, f"Auto (Gemini:{len(gg_keys)} / OR:{len(or_keys)})"
     if or_keys:
         return "auto", or_keys[0], preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free"), f"Auto (OR:{len(or_keys)})"
-    return "auto", "", preferred_model or "gemini-2.5-flash", "Fallback"
+    return "auto", "", preferred_model or "gemini-4-helium", "Fallback"
 
 
 def _load_state() -> dict:

@@ -52,9 +52,9 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
         return "openrouter", or_keys[0], model, f"โหมดบังคับ OpenRouter ({len(or_keys)} คีย์)"
 
     if preferred_provider == "google" and gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         if "/" in model and not model.startswith("models/"):
-            model = "gemini-2.5-flash"
+            model = "gemini-4-helium"
         return "google", gg_keys[0], model, f"โหมดบังคับ Google AI Studio ({len(gg_keys)} คีย์)"
 
     summary = f"DS:{len(ds_keys)} / Gemini:{len(gg_keys)} / OR:{len(or_keys)}"
@@ -66,9 +66,9 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
         model = preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")
         return "auto", or_keys[0], model, f"Auto Rotation ({rot_mode} | {summary})"
     if gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         if "/" in model and not model.startswith("models/"):
-            model = "gemini-2.5-flash"
+            model = "gemini-4-helium"
         return "auto", gg_keys[0], model, f"Auto Rotation ({rot_mode} | {summary})"
     if or_keys:
         model = preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")
@@ -77,7 +77,7 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
         model = preferred_model or env_vars.get("DEEPSEEK_MODEL", "deepseek-flash")
         return "auto", ds_keys[0], model, f"Auto Rotation (DeepSeek:{len(ds_keys)})"
 
-    return "auto", "", "gemini-2.5-flash", "ไม่พบคีย์ใน .env"
+    return "auto", "", "gemini-4-helium", "ไม่พบคีย์ใน .env"
 
 
 def _load_state() -> dict:

@@ -347,6 +347,9 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     """Pre-AI Veto Gate: Save AI API keys by rejecting sideways/exhausted markets in Python first."""
     regime = compute_market_regime(df)
     rules = get_asset_rules(symbol, interval)
+    htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
+    regime["htf_tf"] = htf_tf
+    regime["htf_trend"] = htf_dir
 
     if force:
         return True, "FORCED", regime
@@ -374,9 +377,6 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     if regime["trend_state"] == "STRONG_DOWN" and regime["rsi"] <= rules["rsi_low"]:
         return False, f"VETO_RSI_OVERSOLD (DOWN @ RSI {regime['rsi']} <= {rules['rsi_low']})", regime
 
-    htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
-    regime["htf_tf"] = htf_tf
-    regime["htf_trend"] = htf_dir
     if regime["trend_state"] == "STRONG_UP" and htf_dir == "DOWN":
         return False, f"VETO_HTF_CONFLICT (UP สวนเทรนด์ใหญ่ {htf_tf} DOWN)", regime
     if regime["trend_state"] == "STRONG_DOWN" and htf_dir == "UP":
