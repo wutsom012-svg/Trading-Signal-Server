@@ -271,7 +271,8 @@ def _pick_precision_tf(symbol: str, tf: str, sig_time: pd.Timestamp) -> str:
     now_th = datetime.now(TH_TZ).replace(tzinfo=None)
     age_mins = max(0.0, (now_th - sig_time.to_pydatetime()).total_seconds() / 60.0)
     if sym in {"XAUUSD", "GOLD", "GC=F"}:
-        # Use 15m Yahoo candles for Gold 1h trades under 25 days old
+        if tf.lower() == "15m":
+            return "5m" if age_mins <= 7200 else "15m"
         return "15m" if (tf.lower() in {"1h", "4h"} and age_mins <= 36000) else tf
     if not sym.endswith("USDT"):
         return tf
@@ -664,8 +665,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         start_time = sig_time.ceil("min") if eval_tf == "1m" else sig_time
         future_bars = eval_df[eval_df["time"] >= start_time]
 
-        be_trigger_price = entry + (tp - entry) * 0.55
         is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F"}
+        be_ratio = 0.80 if is_gold_sym else 0.55
+        be_trigger_price = entry + (tp - entry) * be_ratio
         be_buf = 0.0006 if is_gold_sym else 0.0012
         be_sl_price = entry * (1.0 + be_buf) if side == "up" else entry * (1.0 - be_buf)
         active_sl = sl
@@ -757,7 +759,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
             icon = "✅" if outcome == "WIN" else ("🛡️" if outcome == "BE" else "❌")
             result_th = "ชนะถึงเป้า TP" if outcome == "WIN" else ("บังทุนเสมอตัว (Breakeven)" if outcome == "BE" else "พลาดโดน SL")
-            be_note = "\n🛡️ (หมายเหตุ: วิ่งเกิน 55% TP แล้วกลับตัว)" if (outcome == "LOSS" and reached_be_zone) else ""
+            be_note = f"\n🛡️ (หมายเหตุ: วิ่งเกิน {int(be_ratio*100)}% TP แล้วกลับตัว)" if (outcome == "LOSS" and reached_be_zone) else ""
             msg = (
                 f"{icon} FEEDBACK ผลลัพธ์สัญญาณ\n"
                 f"🔖 รหัสอ้างอิง: {ref_id}\n"

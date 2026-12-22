@@ -37,6 +37,11 @@ Otherwise, ALWAYS output an actionable `"up"` or `"down"` trade plan following t
   * For `BTCUSDT (15m)`: set `reward >= risk * 1.8` -> if UP: `target_price >= entry_price + (risk * 1.8)`; if DOWN: `target_price <= entry_price - (risk * 1.8)`.
 - Confidence: `0.65–0.85` for valid trend-aligned setups (must be `>= 0.62` when issuing a trade); `0.0` only for `"no_trade"`.
 
+
+=== MODE A SPECIAL RULE FOR XAUUSD (15m) ===
+- On XAUUSD 15m (S6_EMA20_DIP_BOTH): A red-candle pullback touching EMA20 above EMA50 in a 4H UPTREND is a HIGH-PROBABILITY BUY DIP (do NOT reject it as counter-trend). Conversely, a green-candle bounce touching EMA20 below EMA50 in a 4H DOWNTREND is a HIGH-PROBABILITY SELL BOUNCE.
+- For XAUUSD (15m): set stop_loss = 2.0 * ATR (min 0.25%) and target_price = 2.0 * ATR (RR = 1.00, Breakeven triggers at 80% TP). Confidence >= 0.62 when EMA20/50 aligns with 4H HTF.
+
 === OUTPUT RULE FOR "analysis" FIELD ONLY (KEEP JSON SCHEMA STRICTLY UNCHANGED) ===
 Write concise Thai plain text only (NO markdown **, NO asterisks, maximum 2 short lines):
 มั่นใจ: [ระบุฝั่งเทรนด์ EMA + แรงส่ง RSI/วอลุ่ม/DXY + ระยะ SL/RR สั้นๆ 1 บรรทัด]

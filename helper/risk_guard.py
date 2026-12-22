@@ -58,7 +58,16 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
     rsi_low = _env_float("VETO_RSI_LOW", 34.0)
     rsi_high = _env_float("VETO_RSI_HIGH", 66.0)
 
-    if gold:
+    sl_atr_mult = 1.2
+    tp_atr_mult = 0.0
+    if gold and tf == "15m":
+        adx_min = _env_float("VETO_ADX_MIN_GOLD_15M", 18.0)
+        sl_min_pct = _env_float("VETO_SL_MIN_GOLD_15M", 0.25)
+        rr_min = _env_float("VETO_RR_MIN_GOLD_15M", 0.95)
+        sl_atr_mult = _env_float("VETO_SL_ATR_GOLD_15M", 2.0)
+        tp_atr_mult = _env_float("VETO_TP_ATR_GOLD_15M", 2.0)
+        fee_rt = _env_float("GOLD_FEE_PCT", 0.04)
+    elif gold:
         sl_min_pct = _env_float("VETO_SL_MIN_GOLD", 0.55)
         rr_min = _env_float("VETO_RR_MIN_GOLD", 1.75 if tf == "1h" else 1.6)
         fee_rt = _env_float("GOLD_FEE_PCT", 0.04)
@@ -91,6 +100,9 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
         "fee_rt_pct": fee_rt,
         "blocked_hours": blocked_hours,
         "is_gold": gold,
+        "sl_atr_mult": sl_atr_mult,
+        "tp_atr_mult": tp_atr_mult,
+        "is_gold_mode_a": bool(gold and tf == "15m"),
     }
 
 
@@ -168,6 +180,13 @@ def compute_market_regime(df: pd.DataFrame) -> dict:
         if c_high >= ema20 * 0.9970 and c_close < c_open:
             patterns.append("PULLBACK_DOWN")
 
+    # [V14.4 MODE A — S6_EMA20_DIP_BOTH] ดักรับตอนย่อแตะ EMA20 ไม่หลุด EMA50 (แชมป์ Backtest +8.44R)
+    ema_20_50_dir = "UP" if ema20 > ema50 else ("DOWN" if ema20 < ema50 else "FLAT")
+    if ema20 > ema50 and c_close < c_open and c_low <= ema20 and c_close > ema50:
+        patterns.append("S6_DIP_UP")
+    if ema20 < ema50 and c_close > c_open and c_high >= ema20 and c_close < ema50:
+        patterns.append("S6_DIP_DOWN")
+
     now_th = datetime.now(TH_TZ)
     return {
         "candle_time": str(closed.get("time", "")),
@@ -178,6 +197,7 @@ def compute_market_regime(df: pd.DataFrame) -> dict:
         "ema50": round(ema50, 4),
         "ema100": round(ema100, 4),
         "trend_state": trend_state,
+        "ema_20_50_dir": ema_20_50_dir,
         "adx": round(adx, 2),
         "plus_di": round(float(closed["plus_di"]), 2),
         "minus_di": round(float(closed["minus_di"]), 2),
@@ -234,8 +254,12 @@ def check_open_position(symbol: str) -> tuple[bool, str]:
 
 def get_htf_trend_state(symbol: str, interval: str) -> tuple[str, str]:
     """Enforce Higher-Timeframe EMA20 vs EMA50 lock (15m->1h, 1h->4h)."""
-    tf_map = {"5m": "15m", "10m": "1h", "15m": "1h", "1h": "4h", "4h": "1d"}
-    htf = tf_map.get(str(interval or "15m").lower().strip(), "4h")
+    tf_norm = str(interval or "15m").lower().strip()
+    if is_gold_symbol(symbol) and tf_norm == "15m":
+        htf = "4h"
+    else:
+        tf_map = {"5m": "15m", "10m": "1h", "15m": "1h", "1h": "4h", "4h": "1d"}
+        htf = tf_map.get(tf_norm, "4h")
     try:
         from crypto_data.getter import Config as GetterConfig, get_candles
         prev_sym, prev_tf = GetterConfig.SYMBOL, GetterConfig.INTERVAL
@@ -368,19 +392,28 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     if regime["adx"] < rules["adx_min"]:
         return False, f"VETO_LOW_ADX ({regime['adx']} < {rules['adx_min']} Sideways)", regime
 
-    if regime["trend_state"] == "SIDEWAYS":
-        return False, "VETO_EMA_TANGLED (EMA20/50/100 ไม่เรียงตัวเป็นเทรนด์)", regime
+    if rules.get("is_gold_mode_a"):
+        eff_dir = regime.get("ema_20_50_dir", "FLAT")
+        if eff_dir == "FLAT":
+            return False, "VETO_EMA_FLAT (EMA20/50 ทับกัน)", regime
+        if eff_dir == "UP" and htf_dir == "DOWN":
+            return False, f"VETO_HTF_CONFLICT (Gold 15m UP สวนเทรนด์ใหญ่ {htf_tf} DOWN)", regime
+        if eff_dir == "DOWN" and htf_dir == "UP":
+            return False, f"VETO_HTF_CONFLICT (Gold 15m DOWN สวนเทรนด์ใหญ่ {htf_tf} UP)", regime
+    else:
+        if regime["trend_state"] == "SIDEWAYS":
+            return False, "VETO_EMA_TANGLED (EMA20/50/100 ไม่เรียงตัวเป็นเทรนด์)", regime
 
-    if regime["trend_state"] == "STRONG_UP" and regime["rsi"] >= rules["rsi_high"]:
-        return False, f"VETO_RSI_OVERBOUGHT (UP @ RSI {regime['rsi']} >= {rules['rsi_high']})", regime
+        if regime["trend_state"] == "STRONG_UP" and regime["rsi"] >= rules["rsi_high"]:
+            return False, f"VETO_RSI_OVERBOUGHT (UP @ RSI {regime['rsi']} >= {rules['rsi_high']})", regime
 
-    if regime["trend_state"] == "STRONG_DOWN" and regime["rsi"] <= rules["rsi_low"]:
-        return False, f"VETO_RSI_OVERSOLD (DOWN @ RSI {regime['rsi']} <= {rules['rsi_low']})", regime
+        if regime["trend_state"] == "STRONG_DOWN" and regime["rsi"] <= rules["rsi_low"]:
+            return False, f"VETO_RSI_OVERSOLD (DOWN @ RSI {regime['rsi']} <= {rules['rsi_low']})", regime
 
-    if regime["trend_state"] == "STRONG_UP" and htf_dir == "DOWN":
-        return False, f"VETO_HTF_CONFLICT (UP สวนเทรนด์ใหญ่ {htf_tf} DOWN)", regime
-    if regime["trend_state"] == "STRONG_DOWN" and htf_dir == "UP":
-        return False, f"VETO_HTF_CONFLICT (DOWN สวนเทรนด์ใหญ่ {htf_tf} UP)", regime
+        if regime["trend_state"] == "STRONG_UP" and htf_dir == "DOWN":
+            return False, f"VETO_HTF_CONFLICT (UP สวนเทรนด์ใหญ่ {htf_tf} DOWN)", regime
+        if regime["trend_state"] == "STRONG_DOWN" and htf_dir == "UP":
+            return False, f"VETO_HTF_CONFLICT (DOWN สวนเทรนด์ใหญ่ {htf_tf} UP)", regime
 
     return True, "PASS", regime
 
@@ -419,12 +452,21 @@ def post_ai_veto(
         # Veto 1: Strict Numerical EMA Trend Lock + ADX Regime
         if regime["adx"] < rules["adx_min"]:
             reasons.append(f"VETO1_LOW_ADX ({regime['adx']} < {rules['adx_min']})")
-        if regime["trend_state"] == "STRONG_UP" and side == "down":
-            reasons.append("VETO1_COUNTER_EMA_UPTREND (ห้ามชอร์ตสวนขาขึ้น)")
-        elif regime["trend_state"] == "STRONG_DOWN" and side == "up":
-            reasons.append("VETO1_COUNTER_EMA_DOWNTREND (ห้ามบายสวนขาลง)")
-        elif regime["trend_state"] == "SIDEWAYS":
-            reasons.append("VETO1_EMA_SIDEWAYS")
+        if rules.get("is_gold_mode_a"):
+            eff_dir = regime.get("ema_20_50_dir", "FLAT")
+            if eff_dir == "UP" and side == "down":
+                reasons.append("VETO1_COUNTER_EMA20_50_UP (ห้ามชอร์ตสวนขาขึ้น)")
+            elif eff_dir == "DOWN" and side == "up":
+                reasons.append("VETO1_COUNTER_EMA20_50_DOWN (ห้ามบายสวนขาลง)")
+            elif eff_dir == "FLAT":
+                reasons.append("VETO1_EMA_FLAT")
+        else:
+            if regime["trend_state"] == "STRONG_UP" and side == "down":
+                reasons.append("VETO1_COUNTER_EMA_UPTREND (ห้ามชอร์ตสวนขาขึ้น)")
+            elif regime["trend_state"] == "STRONG_DOWN" and side == "up":
+                reasons.append("VETO1_COUNTER_EMA_DOWNTREND (ห้ามบายสวนขาลง)")
+            elif regime["trend_state"] == "SIDEWAYS":
+                reasons.append("VETO1_EMA_SIDEWAYS")
 
         htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
         if side == "up" and htf_dir == "DOWN":
@@ -442,8 +484,21 @@ def post_ai_veto(
         if side == "down" and entry <= regime["bb_lower"] * 0.999:
             reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
 
-        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + 1.2 * ATR) + Auto-Snap เบาๆ
-        min_sl_required = max(rules["sl_min_pct"], round(regime["atr_pct"] * 1.2, 3))
+        # [V14.4 MODE A AUTO-CALIBRATE] ทอง 15m ล็อกระยะ SL = 2.0 ATR & TP = 2.0 ATR (RR 1.00) ตรงสูตรแชมป์
+        if rules.get("is_gold_mode_a") and not reasons:
+            mode_a_sl_pct = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules["sl_atr_mult"], 3))
+            mode_a_tp_pct = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules["tp_atr_mult"], 3))
+            sl = round(entry * (1.0 - mode_a_sl_pct / 100.0), 2) if side == "up" else round(entry * (1.0 + mode_a_sl_pct / 100.0), 2)
+            tp = round(entry * (1.0 + mode_a_tp_pct / 100.0), 2) if side == "up" else round(entry * (1.0 - mode_a_tp_pct / 100.0), 2)
+            res["stop_loss"] = sl
+            res["target_price"] = tp
+            sl_dist_pct = abs(entry - sl) / entry * 100.0
+            tp_dist_pct = abs(tp - entry) / entry * 100.0
+            rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 1.0
+            res["rr"] = round(rr, 2)
+
+        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + sl_atr_mult * ATR) + Auto-Snap เบาๆ
+        min_sl_required = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules.get("sl_atr_mult", 1.2), 3))
         if 0 < sl_dist_pct < min_sl_required and sl_dist_pct >= (min_sl_required * 0.80):
             sl = round(entry * (1.0 - min_sl_required / 100.0), 2) if side == "up" else round(entry * (1.0 + min_sl_required / 100.0), 2)
             res["stop_loss"] = sl

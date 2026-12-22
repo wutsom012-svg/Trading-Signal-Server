@@ -95,14 +95,20 @@ def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike
         gate_reason = f"VETO_GOLD_ROLLOVER_SPREAD ({gold_pro.get('th_time')})"
 
     triggers = []
-    if strategy in ("ALL_PRO", "EMA_PULLBACK"):
-        triggers.extend(regime["patterns"])
-        if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
-            triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
-        if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
-            triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
-
-    triggers.extend(gold_pro.get("pro_triggers", []))
+    htf_dir = regime.get("htf_trend", "UNKNOWN")
+    if strategy == "MODE_A_DIP_15M":
+        if "S6_DIP_UP" in regime["patterns"] and htf_dir == "UP":
+            triggers.append("S6_DIP_UP")
+        if "S6_DIP_DOWN" in regime["patterns"] and htf_dir == "DOWN":
+            triggers.append("S6_DIP_DOWN")
+    else:
+        if strategy in ("ALL_PRO", "EMA_PULLBACK"):
+            triggers.extend(regime["patterns"])
+            if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
+                triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
+            if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
+                triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
+        triggers.extend(gold_pro.get("pro_triggers", []))
     regime["session"] = gold_pro.get("session", "")
     regime["smc_signals"] = gold_pro.get("smc_signals", [])
 
@@ -128,8 +134,8 @@ def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike
 def main():
     parser = argparse.ArgumentParser(description="Hybrid Gold/Macro Veto-First Watcher (XAUUSD 1h + DXY/US10Y)")
     parser.add_argument("-s", "--symbols", nargs="+", default=["XAUUSD"])
-    parser.add_argument("--interval", default="1h")
-    parser.add_argument("--higher-tf", nargs="+", default=["4h", "1d"])
+    parser.add_argument("--interval", default="15m")
+    parser.add_argument("--higher-tf", nargs="+", default=["1h", "4h"])
     parser.add_argument("--provider", default="auto", choices=["auto", "deepseek", "google", "openrouter"])
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--model", default=None)
@@ -137,13 +143,13 @@ def main():
     parser.add_argument("--wick-ratio", type=float, default=1.8)
     parser.add_argument("--spike-mult", type=float, default=1.15)
     parser.add_argument("--conf", type=float, default=0.60)
-    parser.add_argument("--gain", type=float, default=0.95)
-    parser.add_argument("--cooldown", type=int, default=60)
+    parser.add_argument("--gain", type=float, default=0.25)
+    parser.add_argument("--cooldown", type=int, default=15)
     parser.add_argument("--quant", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mode", choices=["once", "loop"], default="once")
     parser.add_argument("--sleep", type=int, default=60)
-    parser.add_argument("--strategy", default=os.getenv("GOLD_STRATEGY", "ALL_PRO"), choices=["ALL_PRO", "EMA_PULLBACK", "SESSION_ORB_NY", "ASIAN_JUDAS_SWEEP"])
+    parser.add_argument("--strategy", default=os.getenv("GOLD_STRATEGY", "MODE_A_DIP_15M"), choices=["MODE_A_DIP_15M", "ALL_PRO", "EMA_PULLBACK", "SESSION_ORB_NY", "ASIAN_JUDAS_SWEEP"])
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 

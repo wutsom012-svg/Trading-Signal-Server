@@ -1,10 +1,10 @@
-name: Trading Signal Bot (V14 Gold Pro & Crypto)
+name: Trading Signal Bot (V14.4 Gold Mode A & Crypto)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "🎯 เลือกโหมดการทำงาน (ค่าเริ่มต้น: AUTO_PRO ทอง + BTC)"
+        description: "🎯 โหมดทำงาน (Default: AUTO_PRO ทอง 15m โหมด A + BTC 15m)"
         type: choice
         required: false
         default: "AUTO_PRO"
@@ -15,24 +15,25 @@ on:
           - "NEWS_SNIPER"
           - "FEEDBACK_NOW"
       gold_strategy:
-        description: "🥇 สูตรเทรดทอง XAUUSD (ALL_PRO = รวม EMA + NY ORB + Asian Judas Sweep)"
+        description: "🥇 สูตรทอง XAUUSD (Default: MODE_A_DIP_15M แชมป์ Backtest +8.44R)"
         type: choice
         required: false
-        default: "ALL_PRO"
+        default: "MODE_A_DIP_15M"
         options:
+          - "MODE_A_DIP_15M"
           - "ALL_PRO"
           - "EMA_PULLBACK"
           - "SESSION_ORB_NY"
           - "ASIAN_JUDAS_SWEEP"
       gold_interval:
-        description: "⏱️ กรอบเวลาทอง XAUUSD (แนะนำ 1h หรือ 30m)"
+        description: "⏱️ กรอบเวลาทอง XAUUSD (Default: 15m สำหรับโหมด A)"
         type: choice
         required: false
-        default: "1h"
+        default: "15m"
         options:
-          - "1h"
-          - "30m"
           - "15m"
+          - "30m"
+          - "1h"
       extra_symbols:
         description: "🪙 เหรียญคริปโตเสริม (ปล่อยว่าง = XAUUSD + BTCUSDT | เช่น SOLUSDT)"
         type: string
@@ -74,7 +75,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run V14 Gold Pro & Crypto Pipeline
+      - name: Run V14.4 Gold Mode A & Crypto Pipeline
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -96,39 +97,52 @@ jobs:
           PAPER_FEE_PCT: "0.10"
           MAX_OPEN_PER_SYMBOL: "1"
           VETO_ADX_MIN: "24.0"
+          VETO_ADX_MIN_GOLD_15M: "18.0"
           VETO_RSI_LOW: "34.0"
           VETO_RSI_HIGH: "66.0"
+          VETO_SL_MIN_GOLD_15M: "0.25"
+          VETO_RR_MIN_GOLD_15M: "0.95"
+          VETO_SL_ATR_GOLD_15M: "2.0"
+          VETO_TP_ATR_GOLD_15M: "2.0"
           VETO_SL_MIN_GOLD: "0.55"
           VETO_RR_MIN_GOLD: "1.75"
           VETO_SL_MIN_CRYPTO_15M: "0.75"
           VETO_RR_MIN_CRYPTO_15M: "1.60"
           VETO_BLOCKED_HOURS: "2,15,17"
-          GOLD_STRATEGY: "${{ inputs.gold_strategy || 'ALL_PRO' }}"
+          GOLD_STRATEGY: "${{ inputs.gold_strategy || 'MODE_A_DIP_15M' }}"
           ENABLE_SCALP_ORACLE: "1"
         run: |
           MODE="${{ inputs.mode || 'AUTO_PRO' }}"
-          GOLD_TF="${{ inputs.gold_interval || '1h' }}"
-          GOLD_STRAT="${{ inputs.gold_strategy || 'ALL_PRO' }}"
+          GOLD_TF="${{ inputs.gold_interval || '15m' }}"
+          GOLD_STRAT="${{ inputs.gold_strategy || 'MODE_A_DIP_15M' }}"
           EXTRA="${{ inputs.extra_symbols || '' }}"
           FORCE_FLAG=""
           DRY_FLAG=""
           if [ "${{ inputs.force_run || 'false' }}" = "true" ]; then FORCE_FLAG="--force"; fi
           if [ "${{ inputs.dry_run || 'false' }}" = "true" ]; then DRY_FLAG="--dry-run"; fi
 
+          if [ "$GOLD_TF" = "15m" ]; then
+            GOLD_GAIN="0.25"
+            GOLD_CD="15"
+          else
+            GOLD_GAIN="0.95"
+            GOLD_CD="60"
+          fi
+
           CRYPTO_SYMS="BTCUSDT"
           if [ -n "$EXTRA" ]; then CRYPTO_SYMS="BTCUSDT $EXTRA"; fi
 
           echo "========================================================"
-          echo "🚀 MODE: $MODE | GOLD: XAUUSD ($GOLD_TF / $GOLD_STRAT) | CRYPTO: $CRYPTO_SYMS (15m)"
+          echo "🚀 MODE: $MODE | GOLD: XAUUSD ($GOLD_TF / $GOLD_STRAT / Gain>=$GOLD_GAIN%) | CRYPTO: $CRYPTO_SYMS (15m)"
           echo "========================================================"
 
           case "$MODE" in
             AUTO_PRO|all|both)
-              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --mode once $FORCE_FLAG $DRY_FLAG || true
+              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
             GOLD_PRO|hybrid|gold)
-              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --mode once $FORCE_FLAG $DRY_FLAG
+              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG
               ;;
             CRYPTO_SCALP|scalp)
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG
@@ -140,7 +154,7 @@ jobs:
               SEND_REPORT_TXT="true" python feedback_bot.py --mode once --summary-now
               ;;
             *)
-              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --mode once $FORCE_FLAG $DRY_FLAG || true
+              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
           esac
@@ -152,7 +166,7 @@ jobs:
           git add charts/ 2>/dev/null || true
           git add -f lessons/ cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V14 signals, charts & oracle memory"
+            git commit -m "chore(bot): update V14.4 signals, charts & oracle memory"
             git pull --rebase origin main || true
             git push origin main
           else
