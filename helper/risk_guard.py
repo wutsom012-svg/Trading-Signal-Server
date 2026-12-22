@@ -54,7 +54,7 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
     """Return lab-verified Green-Zone guardrails by asset & timeframe."""
     tf = str(interval or "15m").lower().strip()
     gold = is_gold_symbol(symbol)
-    adx_min = _env_float("VETO_ADX_MIN", 30.0)
+    adx_min = _env_float("VETO_ADX_MIN", 24.0)
     rsi_low = _env_float("VETO_RSI_LOW", 34.0)
     rsi_high = _env_float("VETO_RSI_HIGH", 66.0)
 
@@ -208,6 +208,57 @@ def _save_guard_state(state: dict):
     GUARD_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+
+def check_open_position(symbol: str) -> tuple[bool, str]:
+    """Max 1 PENDING order per symbol to stop order stacking."""
+    if not INDEX_CSV.exists():
+        return True, "OK"
+    try:
+        df = pd.read_csv(INDEX_CSV)
+        if df.empty or "status" not in df.columns or "symbol" not in df.columns:
+            return True, "OK"
+        sym_u = str(symbol or "").upper().strip()
+        max_open = _env_int("MAX_OPEN_PER_SYMBOL", 1)
+        pending_df = df[
+            (df["symbol"].astype(str).str.upper().str.strip() == sym_u)
+            & (df["status"].astype(str).str.upper().str.strip() == "PENDING")
+        ]
+        if len(pending_df) >= max_open:
+            last_ref = str(pending_df.iloc[-1].get("ref_id", "-"))
+            return False, f"VETO_OPEN_POSITION_EXISTS (มีไม้ {sym_u} ค้างอยู่แล้ว {len(pending_df)} ไม้ | {last_ref})"
+    except Exception:
+        pass
+    return True, "OK"
+
+
+def get_htf_trend_state(symbol: str, interval: str) -> tuple[str, str]:
+    """Enforce Higher-Timeframe EMA20 vs EMA50 lock (15m->1h, 1h->4h)."""
+    tf_map = {"5m": "15m", "10m": "1h", "15m": "1h", "1h": "4h", "4h": "1d"}
+    htf = tf_map.get(str(interval or "15m").lower().strip(), "4h")
+    try:
+        from crypto_data.getter import Config as GetterConfig, get_candles
+        prev_sym, prev_tf = GetterConfig.SYMBOL, GetterConfig.INTERVAL
+        try:
+            GetterConfig.SYMBOL = symbol
+            GetterConfig.INTERVAL = htf
+            hdf = get_candles(interval=htf, limit=120)
+        finally:
+            GetterConfig.SYMBOL = prev_sym
+            GetterConfig.INTERVAL = prev_tf
+        if hdf is None or len(hdf) < 55:
+            return htf, "UNKNOWN"
+        closes = pd.to_numeric(hdf["close"], errors="coerce").dropna()
+        ema20 = float(EMAIndicator(closes, window=20).ema_indicator().iloc[-2])
+        ema50 = float(EMAIndicator(closes, window=50).ema_indicator().iloc[-2])
+        if ema20 > ema50:
+            return htf, "UP"
+        if ema20 < ema50:
+            return htf, "DOWN"
+        return htf, "FLAT"
+    except Exception:
+        return htf, "UNKNOWN"
+
+
 def check_circuit_breaker(symbol: str = "") -> tuple[bool, str]:
     """Freqtrade-style Protections: StoplossGuard + Daily MaxDrawdown + pause_until timestamp."""
     now_th = datetime.now(TH_TZ).replace(tzinfo=None)
@@ -301,6 +352,10 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     if not cb_ok:
         return False, cb_msg, regime
 
+    pos_ok, pos_msg = check_open_position(symbol)
+    if not pos_ok:
+        return False, pos_msg, regime
+
     if regime["hour_th"] in rules["blocked_hours"]:
         return False, f"VETO_BLOCKED_HOUR ({regime['hour_th']:02d}:00 TH)", regime
 
@@ -315,6 +370,14 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
 
     if regime["trend_state"] == "STRONG_DOWN" and regime["rsi"] <= rules["rsi_low"]:
         return False, f"VETO_RSI_OVERSOLD (DOWN @ RSI {regime['rsi']} <= {rules['rsi_low']})", regime
+
+    htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
+    regime["htf_tf"] = htf_tf
+    regime["htf_trend"] = htf_dir
+    if regime["trend_state"] == "STRONG_UP" and htf_dir == "DOWN":
+        return False, f"VETO_HTF_CONFLICT (UP สวนเทรนด์ใหญ่ {htf_tf} DOWN)", regime
+    if regime["trend_state"] == "STRONG_DOWN" and htf_dir == "UP":
+        return False, f"VETO_HTF_CONFLICT (DOWN สวนเทรนด์ใหญ่ {htf_tf} UP)", regime
 
     return True, "PASS", regime
 
@@ -360,6 +423,12 @@ def post_ai_veto(
         elif regime["trend_state"] == "SIDEWAYS":
             reasons.append("VETO1_EMA_SIDEWAYS")
 
+        htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
+        if side == "up" and htf_dir == "DOWN":
+            reasons.append(f"VETO1_HTF_CONFLICT (UP สวน {htf_tf} DOWN)")
+        elif side == "down" and htf_dir == "UP":
+            reasons.append(f"VETO1_HTF_CONFLICT (DOWN สวน {htf_tf} UP)")
+
         # Veto 2: RSI Exhaustion & Bollinger Boundary
         if side == "up" and regime["rsi"] >= rules["rsi_high"]:
             reasons.append(f"VETO2_RSI_OVERBOUGHT ({regime['rsi']} >= {rules['rsi_high']})")
@@ -397,6 +466,7 @@ def post_ai_veto(
         "target_price": tp,
         "stop_loss": sl,
         "confidence": conf,
+        "model_name": str(res.get("model_name", "-")),
         "adx": regime["adx"],
         "rsi": regime["rsi"],
         "atr_pct": regime["atr_pct"],

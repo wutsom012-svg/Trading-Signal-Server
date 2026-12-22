@@ -100,53 +100,34 @@ def _save_state(state: dict):
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike_mult=1.15, force=False):
+def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike_mult=1.0, force=False):
+    from crypto_data.getter import Config as GetterConfig, get_candles
     GetterConfig.SYMBOL = symbol
     GetterConfig.INTERVAL = interval
     df = get_candles(interval=interval, limit=250)
-
     gate_ok, gate_reason, regime = pre_ai_gate(symbol, interval, df, force=force)
 
-    macd = df["close"].ewm(span=12, adjust=False).mean() - df["close"].ewm(span=26, adjust=False).mean()
-    hist = macd - macd.ewm(span=9, adjust=False).mean()
-
-    live, closed, prev_closed = df.iloc[-1], df.iloc[-2], df.iloc[-3]
-    atr = regime["atr"]
-    closed_range = float(closed["high"] - closed["low"])
-    live_range = float(live["high"] - live["low"])
-
-    triggers = []
-    for pat in regime["patterns"]:
-        triggers.append(pat)
-
-    if regime["lower_wick_ratio"] >= wick_ratio_threshold:
+    triggers = list(regime["patterns"])
+    if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
         triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
-    if regime["upper_wick_ratio"] >= wick_ratio_threshold:
+    if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
         triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
-    if closed_range >= atr * spike_mult:
-        triggers.append(f"BAR_RANGE_{round(closed_range, 2)}")
-    elif live_range >= atr * (spike_mult * 1.15):
-        triggers.append(f"LIVE_SPIKE_{round(live_range, 2)}")
-
-    if float(hist.iloc[-3]) <= 0 < float(hist.iloc[-2]):
-        triggers.append("MACD_BULL_CROSS")
-    elif float(hist.iloc[-3]) >= 0 > float(hist.iloc[-2]):
-        triggers.append("MACD_BEAR_CROSS")
-
-    if df["volume"].tail(20).sum() > 0 and regime["vol_x"] >= 1.6:
-        triggers.append(f"VOL_{regime['vol_x']}x")
 
     return {
         "gate_ok": gate_ok,
         "gate_reason": gate_reason,
         "regime": regime,
         "candle_time": regime["candle_time"],
+        "live_time": regime["live_time"],
         "price": regime["price"],
         "rsi": regime["rsi"],
         "adx": regime["adx"],
-        "trend": regime["trend_state"],
+        "trend": f"{regime['trend_state']}(HTF:{regime.get('htf_trend', '?')})",
         "vol_x": regime["vol_x"],
+        "atr": round(regime["atr"], 2),
+        "live_range": round(float(df.iloc[-1]["high"] - df.iloc[-1]["low"]), 2),
         "triggers": list(dict.fromkeys(triggers)),
+        "trigger_mode": "candle",
     }
 
 

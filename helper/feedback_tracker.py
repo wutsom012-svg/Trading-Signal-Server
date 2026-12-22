@@ -474,9 +474,11 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         wins_list = _safe_load_json_list(WINS_FILE)
         losses_list = _safe_load_json_list(LOSSES_FILE)
 
-        closed_df = df[df["status"].isin(["WIN", "LOSS"])].copy()
-        wins_n = int((closed_df["status"] == "WIN").sum())
-        losses_n = int((closed_df["status"] == "LOSS").sum())
+        all_done_df = df[df["status"].astype(str).str.upper().isin(["WIN", "LOSS", "BE"])].copy()
+        closed_df = df[df["status"].astype(str).str.upper().isin(["WIN", "LOSS"])].copy()
+        wins_n = int((closed_df["status"].astype(str).str.upper() == "WIN").sum())
+        losses_n = int((closed_df["status"].astype(str).str.upper() == "LOSS").sum())
+        be_n = int((all_done_df["status"].astype(str).str.upper() == "BE").sum())
         total_n = wins_n + losses_n
         wr = (wins_n / total_n * 100.0) if total_n > 0 else 0.0
         total_fee = float(pd.to_numeric(closed_df["fee_usd"], errors="coerce").fillna(0).sum())
@@ -495,7 +497,8 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         kelly = max(0.0, wr_dec - ((1.0 - wr_dec) / payoff_ratio)) if payoff_ratio > 0 else 0.0
         half_kelly_pct = round(kelly * 50.0, 2)
 
-        bal_series = pd.to_numeric(closed_df["balance_after"], errors="coerce").dropna()
+        chrono_df = all_done_df.sort_values("closed_at") if "closed_at" in all_done_df.columns else all_done_df
+        bal_series = start_balance + pd.to_numeric(chrono_df["pnl_usd"], errors="coerce").fillna(0.0).cumsum()
         if not bal_series.empty:
             eq = pd.concat([pd.Series([start_balance]), bal_series], ignore_index=True)
             peak = eq.cummax()
@@ -510,7 +513,7 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             "============================================================",
             f"TRADING BOT V2 AI REVIEW REPORT (Updated: {now_str})",
             "============================================================",
-            f"Total Closed Trades : {total_n} (WIN: {wins_n} | LOSS: {losses_n} | Win Rate: {wr:.1f}%)",
+            f"Total Closed Trades : {total_n + be_n} (WIN: {wins_n} | LOSS: {losses_n} | BE: {be_n} | Win Rate: {wr:.1f}%)",
             f"Paper Portfolio     : ${start_balance:.2f} -> ${current_balance:.2f} ({net_usd:+.2f}$ / {net_pct:+.2f}%)",
             f"Total Fees Paid     : -${total_fee:.2f}",
             f"QuantStats Metrics  : Profit Factor {profit_factor} | Payoff {payoff_ratio} | MaxDD {max_dd_pct}% | Half-Kelly {half_kelly_pct}%",
@@ -612,8 +615,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
     df["status"] = df["status"].fillna("PENDING").astype(str)
 
-    valid_balances = pd.to_numeric(df["balance_after"], errors="coerce").dropna()
-    current_balance = float(valid_balances.iloc[-1]) if not valid_balances.empty else start_balance
+    closed_mask = df["status"].astype(str).str.upper().isin(["WIN", "LOSS", "BE"])
+    realized_pnl = float(pd.to_numeric(df.loc[closed_mask, "pnl_usd"], errors="coerce").fillna(0.0).sum())
+    current_balance = max(0.0, start_balance + realized_pnl)
 
     candle_cache = {}
     new_closed_count = 0
@@ -646,7 +650,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 side = "down"
             else:
                 continue
-            df.at[idx, "scenario"] = side
+            df.at[idx, "scenario"] = side.upper()
 
         eval_tf = _pick_precision_tf(sym, tf, sig_time)
         eval_key = (sym, eval_tf)

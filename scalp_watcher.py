@@ -118,73 +118,34 @@ def _save_state(state: dict):
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def scan_trigger(symbol="BTCUSDT", interval="15m", wick_ratio_threshold=1.5, spike_mult=0.90, force=False):
+def scan_trigger(symbol="BTCUSDT", interval="15m", wick_ratio_threshold=1.5, spike_mult=1.0, force=False):
     from crypto_data.getter import Config as GetterConfig, get_candles
     GetterConfig.SYMBOL = symbol
     GetterConfig.INTERVAL = interval
     df = get_candles(interval=interval, limit=250)
-
     gate_ok, gate_reason, regime = pre_ai_gate(symbol, interval, df, force=force)
 
-    macd = df["close"].ewm(span=12, adjust=False).mean() - df["close"].ewm(span=26, adjust=False).mean()
-    hist = macd - macd.ewm(span=9, adjust=False).mean()
-
-    live, closed = df.iloc[-1], df.iloc[-2]
-    atr = regime["atr"]
-    live_range = float(live["high"] - live["low"])
-    closed_range = float(closed["high"] - closed["low"])
-    swing_3_bars = float(df["high"].iloc[-3:].max() - df["low"].iloc[-3:].min())
-
-    vol_sma = df["volume"].rolling(20).mean().replace(0, np.nan)
-    live_vol_x = round(float((live["volume"] / vol_sma.iloc[-1]) if pd.notna(vol_sma.iloc[-1]) else 1.0), 2)
-
-    triggers = []
-    trigger_mode = "candle"
-
-    # Winning Lab Setup & Candlestick Patterns first
-    for pat in regime["patterns"]:
-        triggers.append(pat)
-
-    if live_range >= atr * spike_mult:
-        triggers.append(f"LIVE_SPIKE_{round(live_range, 2)}")
-        trigger_mode = "live"
-    if closed_range >= atr * spike_mult:
-        triggers.append(f"BAR_RANGE_{round(closed_range, 2)}")
-    elif swing_3_bars >= atr * (spike_mult * 1.6):
-        triggers.append(f"SWING_3BARS_{round(swing_3_bars, 2)}")
-
-    if regime["vol_x"] >= 0.7 or df["volume"].tail(20).sum() == 0:
-        if regime["lower_wick_ratio"] >= wick_ratio_threshold:
-            triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
-        if regime["upper_wick_ratio"] >= wick_ratio_threshold:
-            triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
-
-    if df["volume"].tail(20).sum() > 0:
-        if regime["vol_x"] >= 1.8:
-            triggers.append(f"VOL_{regime['vol_x']}x")
-        elif live_vol_x >= 2.0:
-            triggers.append(f"LIVE_VOL_{live_vol_x}x")
-            trigger_mode = "live"
-
-    if float(hist.iloc[-3]) <= 0 < float(hist.iloc[-2]):
-        triggers.append("MACD_BULL_CROSS")
-    elif float(hist.iloc[-3]) >= 0 > float(hist.iloc[-2]):
-        triggers.append("MACD_BEAR_CROSS")
+    triggers = list(regime["patterns"])
+    if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
+        triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
+    if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
+        triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
 
     return {
         "gate_ok": gate_ok,
         "gate_reason": gate_reason,
+        "regime": regime,
         "candle_time": regime["candle_time"],
         "live_time": regime["live_time"],
         "price": regime["price"],
         "rsi": regime["rsi"],
         "adx": regime["adx"],
-        "trend": regime["trend_state"],
+        "trend": f"{regime['trend_state']}(HTF:{regime.get('htf_trend', '?')})",
         "vol_x": regime["vol_x"],
-        "atr": round(atr, 2),
-        "live_range": round(live_range, 2),
+        "atr": round(regime["atr"], 2),
+        "live_range": round(float(df.iloc[-1]["high"] - df.iloc[-1]["low"]), 2),
         "triggers": list(dict.fromkeys(triggers)),
-        "trigger_mode": trigger_mode,
+        "trigger_mode": "candle",
     }
 
 

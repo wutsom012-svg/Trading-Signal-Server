@@ -43,6 +43,30 @@ def _get_latest_analysis_meta(symbol: str) -> dict:
         "signal_time": now_th().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
+    sig_meta_file = BASE_DIR / "cache" / "last_signal_meta.json"
+    if sig_meta_file.exists():
+        try:
+            sm = json.loads(sig_meta_file.read_text(encoding="utf-8"))
+            if isinstance(sm, dict) and str(sm.get("symbol", "")).upper() == symbol.upper():
+                for k in ("entry_price", "target_price", "stop_loss", "confidence", "rr", "model_name", "signal_time"):
+                    if sm.get(k) not in (None, "", 0, 0.0, "-"):
+                        meta[k] = sm[k]
+                if sm.get("scenario"):
+                    meta["scenario"] = _normalize_side(sm["scenario"])
+        except Exception:
+            pass
+
+    if LAST_APPROVED_FILE.exists():
+        try:
+            ap = json.loads(LAST_APPROVED_FILE.read_text(encoding="utf-8"))
+            if isinstance(ap, dict) and str(ap.get("symbol", "")).upper() == symbol.upper():
+                if float(meta.get("confidence") or 0) <= 0 and ap.get("confidence"):
+                    meta["confidence"] = ap["confidence"]
+                if meta.get("model_name") in ("-", "", None) and ap.get("model_name"):
+                    meta["model_name"] = ap["model_name"]
+        except Exception:
+            pass
+
     req_file = BASE_DIR / "cache" / "request.json"
     if req_file.exists():
         try:

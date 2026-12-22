@@ -589,139 +589,13 @@ def _decision_inference(
 
 
 import os as _os
-from pathlib import Path as _Path
-from itertools import zip_longest as _zip_longest
-from dotenv import load_dotenv as _load_dotenv
+from engine.free_llm_router import (
+    get_backup_keys,
+    get_free_gemini_keys,
+    mask_key as _mask_key,
+    parallel_race_signal,
+)
 
-_LLM_BASE_DIR = _Path(__file__).resolve().parent.parent
-_ROTATION_STATE_FILE = _LLM_BASE_DIR / ".key_rotation_step"
-
-def _mask_key(key: str) -> str:
-    return f"{key[:6]}...{key[-4:]}" if len(key) > 12 else "***"
-
-def _parse_key_list(*env_names) -> list[str]:
-    keys = []
-    for name in env_names:
-        raw = _os.getenv(name, "")
-        for part in raw.split(","):
-            k = part.strip().strip('"').strip("'")
-            if k and k not in keys:
-                keys.append(k)
-    return keys
-
-def _next_rotation_step() -> int:
-    step = 0
-    if _ROTATION_STATE_FILE.exists():
-        try:
-            step = int(_ROTATION_STATE_FILE.read_text(encoding="utf-8").strip())
-        except Exception:
-            step = 0
-    try:
-        _ROTATION_STATE_FILE.write_text(str(step + 1), encoding="utf-8")
-    except Exception:
-        pass
-    return step
-
-def _build_api_queue(selected_model: str):
-    _load_dotenv(_LLM_BASE_DIR / ".env", override=False)
-    rotation_mode = _os.getenv("ROTATION_MODE", "gemini_first").strip().lower()
-    force_provider = _os.getenv("TSS_FORCE_PROVIDER", "auto").strip().lower()
-
-    d_raw = _parse_key_list("DEEPSEEK_API_KEYS", "DEEPSEEK_API_KEY")
-    g_raw = _parse_key_list("GOOGLE_API_KEYS", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
-    o_raw = _parse_key_list("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY")
-
-    deepseek_keys = [k for k in d_raw if k.startswith("sk-") and not k.startswith("sk-or-")]
-    google_keys = [k for k in g_raw if k.startswith(("AIza", "AQ."))]
-    openrouter_keys = [k for k in o_raw if k.startswith("sk-or-")]
-
-    env_d_model = _os.getenv("DEEPSEEK_MODEL", "deepseek-flash").strip()
-    env_g_model = _os.getenv("GOOGLE_MODEL", "gemini-flash-lite-latest").strip()
-    env_o_model = _os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free").strip()
-
-    is_deepseek_model = bool(selected_model and "/" not in selected_model and "deepseek" in selected_model.lower())
-    d_model = selected_model if is_deepseek_model else env_d_model
-    g_model = selected_model if (selected_model and "/" not in selected_model and "gemini" in selected_model.lower()) else env_g_model
-    o_model = selected_model if (selected_model and "/" in selected_model) else env_o_model
-
-    d_targets = [
-        {
-            "provider": "deepseek",
-            "key": k,
-            "model": d_model,
-            "base_url": "https://api.deepseek.com",
-            "timeout": 45.0,
-            "headers": {},
-        }
-        for k in deepseek_keys
-    ]
-    g_targets = [
-        {
-            "provider": "google_ai_studio",
-            "key": k,
-            "model": g_model,
-            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-            "timeout": 20.0,
-            "headers": {},
-        }
-        for k in google_keys
-    ]
-    o_targets = [
-        {
-            "provider": "openrouter",
-            "key": k,
-            "model": o_model,
-            "base_url": "https://openrouter.ai/api/v1",
-            "timeout": 35.0,
-            "headers": {
-                "HTTP-Referer": "https://colab.research.google.com",
-                "X-Title": "Trading-Signal-Server",
-            },
-        }
-        for k in openrouter_keys
-    ]
-
-    if force_provider == "deepseek":
-        return d_targets
-    if force_provider == "google":
-        return g_targets
-    if force_provider == "openrouter":
-        return o_targets
-
-    if is_deepseek_model and d_targets:
-        return d_targets + g_targets + o_targets
-
-    step = _next_rotation_step()
-    if rotation_mode == "deepseek_first" and d_targets:
-        return d_targets + g_targets + o_targets
-
-    if rotation_mode == "round_robin":
-        pool = []
-        for g, o in _zip_longest(g_targets, o_targets):
-            if g:
-                pool.append(g)
-            if o:
-                pool.append(o)
-        if not pool:
-            return d_targets
-        off = step % len(pool)
-        return pool[off:] + pool[:off]
-
-    if rotation_mode == "openrouter_first":
-        first, second = o_targets, g_targets
-    else:
-        first, second = g_targets, o_targets
-
-    queue = []
-    if first:
-        off1 = step % len(first)
-        queue.extend(first[off1:] + first[:off1])
-    if second:
-        off2 = step % len(second)
-        queue.extend(second[off2:] + second[:off2])
-    if d_targets:
-        queue.extend(d_targets)
-    return queue
 
 def inference(
     info,
@@ -761,39 +635,54 @@ def inference(
             "not a success. Do not use confidence to mean general certainty."
         )
 
-    queue = _build_api_queue(selected_model)
-    if not queue:
-        raise RuntimeError("[LLM] ไม่พบ API Key ใน .env (ใส่ DEEPSEEK_API_KEY, GOOGLE_API_KEYS หรือ OPENROUTER_API_KEYS)")
+    force_provider = _os.getenv("TSS_FORCE_PROVIDER", "auto").strip().lower()
+    gemini_keys = get_free_gemini_keys()
+    or_keys, ds_keys = get_backup_keys()
+
+    # 1) Primary: V12 Helium-24H Parallel Race (Native Gemini REST API)
+    if force_provider in ("auto", "google") and gemini_keys:
+        res, winner_mdl, usage = parallel_race_signal(
+            formatted_prompt,
+            keys=gemini_keys,
+            temperature=0.2,
+            tag=f"{symbol}-{time_frame}",
+        )
+        if res is not None:
+            res["model_name"] = winner_mdl
+            return res, usage
+
+    # 2) Secondary Fallback: OpenRouter / DeepSeek (OpenAI-compat)
+    fallback_targets = []
+    if force_provider in ("auto", "openrouter"):
+        o_mdl = selected_model if ("/" in selected_model) else _os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free")
+        for k in or_keys:
+            fallback_targets.append(("openrouter", k, o_mdl, "https://openrouter.ai/api/v1", 35.0, {"X-Title": "Trading-Signal-Server"}))
+    if force_provider in ("auto", "deepseek"):
+        d_mdl = selected_model if ("deepseek" in selected_model.lower() and "/" not in selected_model) else _os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+        for k in ds_keys:
+            fallback_targets.append(("deepseek", k, d_mdl, "https://api.deepseek.com", 45.0, {}))
 
     errors = []
-    for idx, target in enumerate(queue, 1):
-        provider, key, mdl = target["provider"], target["key"], target["model"]
-        print(f"[LLM] 🔄 คิว {idx}/{len(queue)}: [{provider.upper()}] คีย์ {_mask_key(key)} | โมเดล: {mdl}")
+    for idx, (provider, key, mdl, base_url, timeout, headers) in enumerate(fallback_targets, 1):
+        print(f"[LLM] 🔄 สำรอง {idx}/{len(fallback_targets)}: [{provider.upper()}] คีย์ {_mask_key(key)} | โมเดล: {mdl}")
         t0 = time.time()
         try:
-            client = OpenAI(
-                base_url=target["base_url"],
-                api_key=key,
-                timeout=target["timeout"],
-                default_headers=target["headers"] or None,
-            )
+            client = OpenAI(base_url=base_url, api_key=key, timeout=timeout, default_headers=headers or None)
             response = client.chat.completions.create(
                 model=mdl,
                 messages=[{"role": "user", "content": formatted_prompt}],
                 max_tokens=4096,
             )
-            elapsed = round(time.time() - t0, 2)
             raw_content = (response.choices[0].message.content or "").strip()
             res = json_repair.loads(raw_content)
             if not isinstance(res, dict) or "scenario" not in res:
-                raise ValueError(f"ผลลัพธ์ไม่ใช่ JSON ซิกแนลที่ถูกต้อง ({type(res).__name__})")
-            usage = response.usage
-            print(f"[LLM] ⚡ สำเร็จใน {elapsed} วิ [{provider}] ({mdl}) | scenario={res.get('scenario')} conf={res.get('confidence')}")
-            return res, usage
+                raise ValueError("ผลลัพธ์ไม่ใช่ JSON ซิกแนลที่ถูกต้อง")
+            res["model_name"] = mdl
+            print(f"[LLM] ⚡ สำเร็จใน {time.time()-t0:.2f} วิ [{provider}] ({mdl})")
+            return res, response.usage
         except Exception as exc:
-            elapsed = round(time.time() - t0, 2)
             short_err = str(exc).replace("\n", " ")[:140]
-            print(f"[LLM] ⚠️ คิว {idx} ไม่ผ่าน ({elapsed}s): {short_err} -> สลับคีย์ถัดไปทันที!")
+            print(f"[LLM] ⚠️ สำรอง {idx} ไม่ผ่าน: {short_err}")
             errors.append(f"[{provider}] {short_err}")
 
-    raise RuntimeError("[LLM] คีย์ทั้งหมดในคิวใช้งานไม่ได้: " + " | ".join(errors))
+    raise RuntimeError("[LLM] ไม่พบคีย์ที่ใช้ได้ (Gemini Parallel Race และสำรองไม่ผ่านทั้งหมด): " + " | ".join(errors))

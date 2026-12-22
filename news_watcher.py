@@ -162,7 +162,7 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
     if proc.stderr:
         print(proc.stderr)
 
-    sent = "Chart sent to Telegram" in out_txt
+    sent = ("Chart sent to Telegram" in out_txt) or ("Signal sent to Telegram" in out_txt)
     passed_dry = args.dry_run and ("Signal below thresholds" not in out_txt) and ("Chart image saved" in out_txt)
     if sent or passed_dry:
         from helper.chart_archiver import archive_chart

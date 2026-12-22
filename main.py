@@ -321,11 +321,14 @@ def validate_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace
             not (os.getenv("TYPESAFE_API_KEY") or "")
             or any(name.casefold() not in decision_models for name in args.model_names)
         )
-        if uses_openrouter and not (os.getenv("OPENROUTER_API_KEY") or ""):
-            parser.error(
-                "OPENROUTER_API_KEY is required for OpenRouter inference. "
-                "Set it in .env or the dashboard Settings tab."
+        has_any_llm_key = any(
+            os.getenv(k) for k in (
+                "GEMINI_API_KEYS", "GOOGLE_API_KEYS", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+                "OPENROUTER_API_KEYS", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEYS", "DEEPSEEK_API_KEY",
             )
+        )
+        if uses_openrouter and not has_any_llm_key:
+            parser.error("No LLM API key found (set GEMINI_API_KEYS / GOOGLE_API_KEYS / OPENROUTER_API_KEY).")
     if len(set(args.model_names)) != len(args.model_names):
         parser.error("--model-names must not contain duplicate model names")
     if args.iterations < len(args.model_names):
@@ -940,6 +943,23 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
                     print(res)
                     continue
 
+                try:
+                    os.makedirs("cache", exist_ok=True)
+                    with open("cache/last_signal_meta.json", "w", encoding="utf-8") as _mf:
+                        json.dump({
+                            "symbol": symbol,
+                            "interval": basic_interval,
+                            "scenario": res.get("scenario"),
+                            "entry_price": res.get("entry_price"),
+                            "target_price": res.get("target_price"),
+                            "stop_loss": res.get("stop_loss"),
+                            "confidence": res.get("confidence", 0.0),
+                            "rr": round(float(res.get("rr", 0.0) or 0.0), 2),
+                            "model_name": res.get("model_name") or (models[0] if models else MODEL_NAME),
+                            "signal_time": res.get("signal_time", ""),
+                        }, _mf, ensure_ascii=False, indent=2)
+                except Exception:
+                    pass
                 plot_data(res["target_price"], res["stop_loss"], res["expected_time"], basic_interval, symbol)
                 print("✔ Chart image saved!")
                 maybe_send_signal(args, res, symbol, market_info=market_info)
