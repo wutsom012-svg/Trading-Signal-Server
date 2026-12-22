@@ -36,23 +36,9 @@ def load_env_file() -> dict:
 
 
 def detect_real_keys(explicit_key: str | None = None):
-    env_vars = load_env_file()
-    raw_pool = [
-        explicit_key or "",
-        env_vars.get("GOOGLE_API_KEYS", ""),
-        env_vars.get("GOOGLE_API_KEY", ""),
-        env_vars.get("GEMINI_API_KEY", ""),
-        env_vars.get("OPENROUTER_API_KEYS", ""),
-        env_vars.get("OPENROUTER_API_KEY", ""),
-    ]
-    or_keys, gg_keys = [], []
-    for block in raw_pool:
-        for k in block.split(","):
-            k = k.strip()
-            if k.startswith("sk-or-") and k not in or_keys:
-                or_keys.append(k)
-            elif k.startswith(("AIza", "AQ.")) and k not in gg_keys:
-                gg_keys.append(k)
+    from engine.free_llm_router import get_free_gemini_keys, get_backup_keys
+    gg_keys = get_free_gemini_keys(explicit_key)
+    or_keys, _ = get_backup_keys()
     return or_keys, gg_keys
 
 

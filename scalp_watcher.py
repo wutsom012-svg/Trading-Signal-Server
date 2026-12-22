@@ -32,15 +32,9 @@ def load_env_file() -> dict:
 
 def detect_real_keys(explicit_key=None):
     from engine.free_llm_router import get_free_gemini_keys, get_backup_keys
-    g_keys = get_free_gemini_keys(explicit_key)
-    if g_keys:
-        return "google", g_keys[0], "gemini-4-helium"
+    gg_keys = get_free_gemini_keys(explicit_key)
     or_keys, ds_keys = get_backup_keys()
-    if or_keys:
-        return "openrouter", or_keys[0], os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free")
-    if ds_keys:
-        return "deepseek", ds_keys[0], os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
-    return "google", "", "gemini-4-helium"
+    return ds_keys, or_keys, gg_keys
 
 
 def resolve_provider_and_model(preferred_provider: str, preferred_model: str | None, explicit_key: str | None):
@@ -133,7 +127,15 @@ def scan_trigger(symbol="BTCUSDT", interval="15m", wick_ratio_threshold=1.5, spi
 
 def invoke_scalp(args, symbol: str, active_provider: str, active_model: str) -> bool:
     t_start = time.time()
-    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider}
+    oracle_ctx = ""
+    if os.getenv("ENABLE_SCALP_ORACLE", "1") == "1":
+        try:
+            from engine.oracle_debate import build_oracle_context
+            oracle_ctx = build_oracle_context(symbol, args.interval)
+            print("🔮 [V14 Scalp Oracle] แนบ Macro + Past Mistakes สำเร็จ", flush=True)
+        except Exception as _oe:
+            print(f"⚠️ [V14 Scalp Oracle] ข้ามชั่วคราว: {_oe}", flush=True)
+    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider, "TSS_ORACLE_CONTEXT": oracle_ctx}
     if args.api_key:
         if args.api_key.startswith("sk-or-"):
             env["OPENROUTER_API_KEYS"] = args.api_key

@@ -481,7 +481,7 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         be_n = int((all_done_df["status"].astype(str).str.upper() == "BE").sum())
         total_n = wins_n + losses_n
         wr = (wins_n / total_n * 100.0) if total_n > 0 else 0.0
-        total_fee = float(pd.to_numeric(closed_df["fee_usd"], errors="coerce").fillna(0).sum())
+        total_fee = float(pd.to_numeric(all_done_df["fee_usd"], errors="coerce").fillna(0).sum())
         net_usd = current_balance - start_balance
         net_pct = (net_usd / start_balance * 100.0) if start_balance > 0 else 0.0
 
@@ -717,7 +717,13 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "balance_after"] = round(current_balance, 2)
         try:
             from engine.cause_effect_memory import record_trade_outcome
-            record_trade_outcome(ref_id=str(row.get('ref_id', '')), symbol=sym, side=side, status=res_status, pnl_usd=pnl_usd)
+            _oracle_shocks = []
+            _om_path = BASE_DIR / 'cache' / 'last_oracle_meta.json'
+            if _om_path.exists():
+                _om_map = json.loads(_om_path.read_text(encoding='utf-8'))
+                _om_e = _om_map.get(sym, {}) if isinstance(_om_map, dict) else {}
+                _oracle_shocks = list(_om_e.get('shocks', [])) + list(_om_e.get('gold_triggers', []))
+            record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'TF:{tf} {pnl_pct:+.2f}%')
         except Exception:
             pass
             new_closed_count += 1

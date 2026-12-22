@@ -33,15 +33,9 @@ def load_env_file() -> dict:
 
 def detect_real_keys(explicit_key=None):
     from engine.free_llm_router import get_free_gemini_keys, get_backup_keys
-    g_keys = get_free_gemini_keys(explicit_key)
-    if g_keys:
-        return "google", g_keys[0], "gemini-4-helium"
+    gg_keys = get_free_gemini_keys(explicit_key)
     or_keys, ds_keys = get_backup_keys()
-    if or_keys:
-        return "openrouter", or_keys[0], os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free")
-    if ds_keys:
-        return "deepseek", ds_keys[0], os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
-    return "google", "", "gemini-4-helium"
+    return ds_keys, or_keys, gg_keys
 
 
 def resolve_provider_and_model(preferred_provider: str, preferred_model: str | None, explicit_key: str | None):
@@ -86,29 +80,43 @@ def _save_state(state: dict):
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike_mult=1.0, force=False):
+def scan_trigger(symbol="XAUUSD", interval="1h", wick_ratio_threshold=1.8, spike_mult=1.0, force=False, strategy="ALL_PRO"):
     from crypto_data.getter import Config as GetterConfig, get_candles
+    from engine.gold_pro_signals import analyze_gold_pro
+
     GetterConfig.SYMBOL = symbol
     GetterConfig.INTERVAL = interval
     df = get_candles(interval=interval, limit=250)
     gate_ok, gate_reason, regime = pre_ai_gate(symbol, interval, df, force=force)
+    gold_pro = analyze_gold_pro(df, symbol=symbol, interval=interval, strategy=strategy)
 
-    triggers = list(regime["patterns"])
-    if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
-        triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
-    if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
-        triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
+    if not force and gold_pro.get("rollover_blocked"):
+        gate_ok = False
+        gate_reason = f"VETO_GOLD_ROLLOVER_SPREAD ({gold_pro.get('th_time')})"
+
+    triggers = []
+    if strategy in ("ALL_PRO", "EMA_PULLBACK"):
+        triggers.extend(regime["patterns"])
+        if regime["trend_state"] == "STRONG_UP" and regime["lower_wick_ratio"] >= wick_ratio_threshold:
+            triggers.append(f"LOWER_WICK_{regime['lower_wick_ratio']}x")
+        if regime["trend_state"] == "STRONG_DOWN" and regime["upper_wick_ratio"] >= wick_ratio_threshold:
+            triggers.append(f"UPPER_WICK_{regime['upper_wick_ratio']}x")
+
+    triggers.extend(gold_pro.get("pro_triggers", []))
+    regime["session"] = gold_pro.get("session", "")
+    regime["smc_signals"] = gold_pro.get("smc_signals", [])
 
     return {
         "gate_ok": gate_ok,
         "gate_reason": gate_reason,
         "regime": regime,
+        "gold_pro": gold_pro,
         "candle_time": regime["candle_time"],
         "live_time": regime["live_time"],
         "price": regime["price"],
         "rsi": regime["rsi"],
         "adx": regime["adx"],
-        "trend": f"{regime['trend_state']}(HTF:{regime.get('htf_trend', '?')})",
+        "trend": f"{regime['trend_state']}(HTF:{regime.get('htf_trend', '?')}) | {gold_pro.get('session', '')}",
         "vol_x": regime["vol_x"],
         "atr": round(regime["atr"], 2),
         "live_range": round(float(df.iloc[-1]["high"] - df.iloc[-1]["low"]), 2),
@@ -135,6 +143,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mode", choices=["once", "loop"], default="once")
     parser.add_argument("--sleep", type=int, default=60)
+    parser.add_argument("--strategy", default=os.getenv("GOLD_STRATEGY", "ALL_PRO"), choices=["ALL_PRO", "EMA_PULLBACK", "SESSION_ORB_NY", "ASIAN_JUDAS_SWEEP"])
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -156,7 +165,7 @@ def main():
                     print(f"🛡️ [{sym}] ติด Cooldown (เหลือ {round(args.cooldown - mins_since, 1)} นาที)")
                     continue
 
-                info = scan_trigger(sym, args.interval, args.wick_ratio, args.spike_mult, force=args.force)
+                info = scan_trigger(sym, args.interval, args.wick_ratio, args.spike_mult, force=args.force, strategy=args.strategy)
                 print(
                     f"\n🥇 [{sym} {args.interval} | {info['candle_time']}] ราคา: {info['price']} | "
                     f"Trend: {info['trend']} | ADX: {info['adx']} | RSI: {info['rsi']} | "
@@ -172,7 +181,14 @@ def main():
 
                 if args.force or (info["triggers"] and not already_done):
                     t_start = time.time()
-                    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider}
+                    oracle_ctx = ""
+                    try:
+                        from engine.oracle_debate import build_oracle_context
+                        oracle_ctx = build_oracle_context(sym, args.interval, info.get("regime"), gold_pro=info.get("gold_pro"))
+                        print("🔮 [V14 Gold Pro Oracle] แนบ Macro + Session/Judas/ORB + Debate + Memory สำเร็จ", flush=True)
+                    except Exception as _oe:
+                        print(f"⚠️ [V14 Oracle] ข้ามชั้น Macro ชั่วคราว: {_oe}", flush=True)
+                    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider, "TSS_ORACLE_CONTEXT": oracle_ctx}
                     cmd = [
                         sys.executable, "main.py",
                         "-s", sym,
