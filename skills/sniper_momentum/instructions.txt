@@ -29,11 +29,11 @@ Otherwise, ALWAYS output an actionable `"up"` or `"down"` trade plan following t
 - Never output "-" or identical entry/TP/SL prices when outputting `"up"` or `"down"`.
 - entry_price: Current realistic market price (near latest close).
 - stop_loss (place beyond local swing / EMA structure with anti-noise buffer):
-  * For `XAUUSD (1h)`: `abs(entry - sl) / entry` MUST be at least `0.90%` (ideal `~1.0%`) AND `>= 1.25 * ATR`.
+  * For `XAUUSD (1h)`: `abs(entry - sl) / entry` MUST be at least `0.55%` (ideal `~1.0%`) AND `>= 1.25 * ATR`.
   * For `BTCUSDT (15m)`: `abs(entry - sl) / entry` MUST be at least `0.80%` (ideal `~0.9%`) AND `>= 1.25 * ATR`.
 - target_price (STRICT ARITHMETIC CHECK — DO NOT FAIL VETO4_LOW_RR):
   * First compute `risk = abs(entry_price - stop_loss)`.
-  * For `XAUUSD (1h)`: set `reward >= risk * 2.0` -> if UP: `target_price >= entry_price + (risk * 2.0)`; if DOWN: `target_price <= entry_price - (risk * 2.0)`.
+  * For `XAUUSD (1h)`: SL must be >= 0.55% and >= 1.2 * ATR; set `reward >= risk * 1.80` -> if UP: `target_price >= entry_price + (risk * 1.80)`; if DOWN: `target_price <= entry_price - (risk * 1.80)`.
   * For `BTCUSDT (15m)`: set `reward >= risk * 1.8` -> if UP: `target_price >= entry_price + (risk * 1.8)`; if DOWN: `target_price <= entry_price - (risk * 1.8)`.
 - Confidence: `0.65–0.85` for valid trend-aligned setups (must be `>= 0.62` when issuing a trade); `0.0` only for `"no_trade"`.
 

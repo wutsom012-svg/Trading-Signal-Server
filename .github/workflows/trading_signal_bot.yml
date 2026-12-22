@@ -21,11 +21,11 @@ env:
   VETO_ADX_MIN: "24.0"                 # กันตลาด Sideways (ผลแล็บโซนเขียว ADX >= 30)
   VETO_RSI_LOW: "38.0"                 # ห้ามชอร์ตตอน RSI <= 34
   VETO_RSI_HIGH: "62.0"                # ห้ามบายตอน RSI >= 66
-  VETO_SL_MIN_GOLD: "0.85"             # พื้น SL ขั้นต่ำทองคำ 1h (%)
-  VETO_RR_MIN_GOLD: "1.8"              # RR ขั้นต่ำทองคำ 1h
+  VETO_SL_MIN_GOLD: "0.55"             # พื้น SL ขั้นต่ำทองคำ 1h (%)
+  VETO_RR_MIN_GOLD: "1.75"              # RR ขั้นต่ำทองคำ 1h
   VETO_SL_MIN_CRYPTO_15M: "0.75"       # พื้น SL ขั้นต่ำ BTC 15m (%)
   VETO_RR_MIN_CRYPTO_15M: "1.6"        # RR ขั้นต่ำ BTC 15m
-  VETO_BLOCKED_HOURS: ""               # ตัวอย่างถ้าจะบล็อกตี 6 โมง: "6" หรือ "6,14"
+  VETO_BLOCKED_HOURS: "2,15,17"               # ตัวอย่างถ้าจะบล็อกตี 6 โมง: "6" หรือ "6,14"
   BREAKER_MAX_LOSSES: "3"              # แพ้ติดกัน 3 ไม้ -> เบรกเกอร์ล็อกพอร์ต
   BREAKER_PAUSE_HOURS: "6"             # พัก 6 ชม. เมื่อเบรกเกอร์ทำงาน
   MAX_DAILY_LOSS_PCT: "5.0"            # ขาดทุนรายวันเกิน -5% -> หยุดเทรดทั้งวัน

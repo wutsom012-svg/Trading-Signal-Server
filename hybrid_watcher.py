@@ -31,31 +31,17 @@ def load_env_file() -> dict:
     return env_vars
 
 
-def detect_real_keys(explicit_key: str | None = None):
-    env_vars = load_env_file()
-    ds_pool = [explicit_key or "", env_vars.get("DEEPSEEK_API_KEYS", ""), env_vars.get("DEEPSEEK_API_KEY", "")]
-    raw_pool = [
-        explicit_key or "",
-        env_vars.get("GOOGLE_API_KEYS", ""),
-        env_vars.get("GOOGLE_API_KEY", ""),
-        env_vars.get("GEMINI_API_KEY", ""),
-        env_vars.get("OPENROUTER_API_KEYS", ""),
-        env_vars.get("OPENROUTER_API_KEY", ""),
-    ]
-    ds_keys, or_keys, gg_keys = [], [], []
-    for block in ds_pool:
-        for k in block.split(","):
-            k = k.strip()
-            if k.startswith("sk-") and not k.startswith("sk-or-") and k not in ds_keys:
-                ds_keys.append(k)
-    for block in raw_pool:
-        for k in block.split(","):
-            k = k.strip()
-            if k.startswith("sk-or-") and k not in or_keys:
-                or_keys.append(k)
-            elif k.startswith(("AIza", "AQ.")) and k not in gg_keys:
-                gg_keys.append(k)
-    return ds_keys, or_keys, gg_keys
+def detect_real_keys(explicit_key=None):
+    from engine.free_llm_router import get_free_gemini_keys, get_backup_keys
+    g_keys = get_free_gemini_keys(explicit_key)
+    if g_keys:
+        return "google", g_keys[0], "gemini-4-helium"
+    or_keys, ds_keys = get_backup_keys()
+    if or_keys:
+        return "openrouter", or_keys[0], os.getenv("OPENROUTER_MODEL_FAST", "openrouter/free")
+    if ds_keys:
+        return "deepseek", ds_keys[0], os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+    return "google", "", "gemini-4-helium"
 
 
 def resolve_provider_and_model(preferred_provider: str, preferred_model: str | None, explicit_key: str | None):
