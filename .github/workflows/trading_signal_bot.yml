@@ -1,21 +1,22 @@
-name: Trading Signal Bot (V14.4 Gold Mode A & Crypto)
+name: Trading Signal Bot (V15 Gold Mode A + Macro Boom Hunter)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "🎯 โหมดทำงาน (Default: AUTO_PRO ทอง 15m โหมด A + BTC 15m)"
+        description: "🎯 โหมดทำงาน (Default: AUTO_PRO = ทอง Mode A + Macro Boom Hunter + BTC)"
         type: choice
         required: false
         default: "AUTO_PRO"
         options:
           - "AUTO_PRO"
           - "GOLD_PRO"
+          - "MACRO_BOOM"
           - "CRYPTO_SCALP"
           - "NEWS_SNIPER"
           - "FEEDBACK_NOW"
       gold_strategy:
-        description: "🥇 สูตรทอง XAUUSD (Default: MODE_A_DIP_15M แชมป์ Backtest +8.44R)"
+        description: "🥇 สูตรทองขาหลัก XAUUSD (Default: MODE_A_DIP_15M แชมป์ Backtest +8.44R)"
         type: choice
         required: false
         default: "MODE_A_DIP_15M"
@@ -26,7 +27,7 @@ on:
           - "SESSION_ORB_NY"
           - "ASIAN_JUDAS_SWEEP"
       gold_interval:
-        description: "⏱️ กรอบเวลาทอง XAUUSD (Default: 15m สำหรับโหมด A)"
+        description: "⏱️ กรอบเวลาทองขาหลัก XAUUSD (Default: 15m สำหรับโหมด A)"
         type: choice
         required: false
         default: "15m"
@@ -75,7 +76,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run V14.4 Gold Mode A & Crypto Pipeline
+      - name: Run V15 Mode A + Macro Boom Hunter + Crypto Pipeline
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -87,6 +88,8 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BOOM_BOT_TOKEN: ${{ secrets.BOOM_BOT_TOKEN }}
+          BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
           FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
           ROTATION_MODE: "gemini_first"
@@ -133,16 +136,20 @@ jobs:
           if [ -n "$EXTRA" ]; then CRYPTO_SYMS="BTCUSDT $EXTRA"; fi
 
           echo "========================================================"
-          echo "🚀 MODE: $MODE | GOLD: XAUUSD ($GOLD_TF / $GOLD_STRAT / Gain>=$GOLD_GAIN%) | CRYPTO: $CRYPTO_SYMS (15m)"
+          echo "🚀 V15 MODE: $MODE | GOLD: XAUUSD ($GOLD_TF / $GOLD_STRAT) + BOOM (1h) | CRYPTO: $CRYPTO_SYMS (15m)"
           echo "========================================================"
 
           case "$MODE" in
             AUTO_PRO|all|both)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
+              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
             GOLD_PRO|hybrid|gold)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG
+              ;;
+            MACRO_BOOM|boom)
+              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG
               ;;
             CRYPTO_SCALP|scalp)
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG
@@ -155,6 +162,7 @@ jobs:
               ;;
             *)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
+              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
           esac
@@ -164,9 +172,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add charts/ 2>/dev/null || true
-          git add -f lessons/ cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
+          git add -f lessons/ cache/boom_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V14.4 signals, charts & oracle memory"
+            git commit -m "chore(bot): update V15 signals, macro boom & oracle memory"
             git pull --rebase origin main || true
             git push origin main
           else

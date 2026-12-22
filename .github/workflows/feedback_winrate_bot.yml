@@ -38,6 +38,8 @@ jobs:
         env:
           FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
+          BOOM_BOT_TOKEN: ${{ secrets.BOOM_BOT_TOKEN }}
+          BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PORTFOLIO_USDT: ${{ env.PORTFOLIO_USDT }}

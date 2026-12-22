@@ -665,6 +665,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         start_time = sig_time.ceil("min") if eval_tf == "1m" else sig_time
         future_bars = eval_df[eval_df["time"] >= start_time]
 
+        row_mode = str(row.get("mode", "")).lower().strip()
+        is_boom_mode = row_mode == "macro_boom"
         is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F"}
         be_ratio = 0.80 if is_gold_sym else 0.55
         be_trigger_price = entry + (tp - entry) * be_ratio
@@ -674,32 +676,78 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         reached_be_zone = False
         outcome, hit_time, pnl_pct = None, "-", 0.0
 
-        for _, bar in future_bars.iterrows():
-            high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
-            if side == "up":
-                if low_p <= active_sl:
-                    outcome = "BE" if reached_be_zone else "LOSS"
-                    pnl_pct = ((active_sl - entry) / entry) * 100.0
-                    hit_time = b_time
-                    break
-                if high_p >= tp:
-                    outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
-                    break
-                if not reached_be_zone and high_p >= be_trigger_price:
-                    reached_be_zone = True
-                    active_sl = be_sl_price
-            elif side == "down":
-                if high_p >= active_sl:
-                    outcome = "BE" if reached_be_zone else "LOSS"
-                    pnl_pct = ((entry - active_sl) / entry) * 100.0
-                    hit_time = b_time
-                    break
-                if low_p <= tp:
-                    outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
-                    break
-                if not reached_be_zone and low_p <= be_trigger_price:
-                    reached_be_zone = True
-                    active_sl = be_sl_price
+        if is_boom_mode:
+            # [V15 MACRO BOOM TRAILING STOP] เริ่มลาก SL เมื่อวิ่งถึง +1.5R และลากตาม Peak ห่าง 1.2R จนกว่าจะชน
+            risk_dist = max(abs(entry - sl), entry * 0.003)
+            trail_armed = False
+            peak_p = entry
+            for _, bar in future_bars.iterrows():
+                high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
+                if side == "up":
+                    if low_p <= active_sl:
+                        pnl_pct = ((active_sl - entry) / entry) * 100.0
+                        outcome = "WIN" if (trail_armed and pnl_pct >= 0.25) else ("BE" if trail_armed else "LOSS")
+                        hit_time = b_time
+                        break
+                    if high_p >= tp:
+                        outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
+                        break
+                    if high_p > peak_p:
+                        peak_p = high_p
+                    if not trail_armed and high_p >= entry + risk_dist * 1.5:
+                        trail_armed = True
+                        reached_be_zone = True
+                        active_sl = max(active_sl, entry + risk_dist * 0.15)
+                    if trail_armed:
+                        trailed = peak_p - risk_dist * 1.2
+                        if trailed > active_sl:
+                            active_sl = trailed
+                elif side == "down":
+                    if high_p >= active_sl:
+                        pnl_pct = ((entry - active_sl) / entry) * 100.0
+                        outcome = "WIN" if (trail_armed and pnl_pct >= 0.25) else ("BE" if trail_armed else "LOSS")
+                        hit_time = b_time
+                        break
+                    if low_p <= tp:
+                        outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
+                        break
+                    if low_p < peak_p:
+                        peak_p = low_p
+                    if not trail_armed and low_p <= entry - risk_dist * 1.5:
+                        trail_armed = True
+                        reached_be_zone = True
+                        active_sl = min(active_sl, entry - risk_dist * 0.15)
+                    if trail_armed:
+                        trailed = peak_p + risk_dist * 1.2
+                        if trailed < active_sl:
+                            active_sl = trailed
+        else:
+            for _, bar in future_bars.iterrows():
+                high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
+                if side == "up":
+                    if low_p <= active_sl:
+                        outcome = "BE" if reached_be_zone else "LOSS"
+                        pnl_pct = ((active_sl - entry) / entry) * 100.0
+                        hit_time = b_time
+                        break
+                    if high_p >= tp:
+                        outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
+                        break
+                    if not reached_be_zone and high_p >= be_trigger_price:
+                        reached_be_zone = True
+                        active_sl = be_sl_price
+                elif side == "down":
+                    if high_p >= active_sl:
+                        outcome = "BE" if reached_be_zone else "LOSS"
+                        pnl_pct = ((entry - active_sl) / entry) * 100.0
+                        hit_time = b_time
+                        break
+                    if low_p <= tp:
+                        outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
+                        break
+                    if not reached_be_zone and low_p <= be_trigger_price:
+                        reached_be_zone = True
+                        active_sl = be_sl_price
 
         if outcome:
             _, sym_risk_pct, sym_leverage, sym_fee_pct = _get_paper_config(sym)
@@ -775,6 +823,12 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             print("\n" + msg + "\n")
             if notify_telegram:
                 send_feedback_telegram(msg, chart_full, override_token, override_chat_id)
+                if is_boom_mode:
+                    _env_b = _load_env_vars()
+                    _boom_cid = (_env_b.get('BOOM_CHAT_ID') or '').strip()
+                    _boom_tok = (_env_b.get('BOOM_BOT_TOKEN') or _env_b.get('TELEGRAM_BOT_TOKEN') or '').strip()
+                    if _boom_cid and _boom_tok:
+                        send_feedback_telegram('💥 [MACRO BOOM CLOSED]\n' + msg, chart_full, _boom_tok, _boom_cid)
 
     if new_closed_count > 0:
         df.to_csv(INDEX_CSV, index=False)
