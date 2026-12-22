@@ -59,8 +59,8 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
     rsi_high = _env_float("VETO_RSI_HIGH", 66.0)
 
     if gold:
-        sl_min_pct = _env_float("VETO_SL_MIN_GOLD", 0.85 if tf == "1h" else 0.55)
-        rr_min = _env_float("VETO_RR_MIN_GOLD", 1.8 if tf == "1h" else 1.6)
+        sl_min_pct = _env_float("VETO_SL_MIN_GOLD", 0.55)
+        rr_min = _env_float("VETO_RR_MIN_GOLD", 1.75 if tf == "1h" else 1.6)
         fee_rt = _env_float("GOLD_FEE_PCT", 0.04)
     elif tf == "15m":
         sl_min_pct = _env_float("VETO_SL_MIN_CRYPTO_15M", 0.75)
@@ -75,7 +75,7 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
         rr_min = _env_float("VETO_RR_MIN_CRYPTO_5M", 1.5)
         fee_rt = _env_float("PAPER_FEE_PCT", 0.10)
 
-    blocked_raw = str(_load_env().get("VETO_BLOCKED_HOURS", "")).strip()
+    blocked_raw = str(_load_env().get("VETO_BLOCKED_HOURS", "2,15,17")).strip()
     blocked_hours = set()
     for part in blocked_raw.split(","):
         part = part.strip()
@@ -152,20 +152,21 @@ def compute_market_regime(df: pd.DataFrame) -> dict:
     upper_wick = c_high - max(c_open, c_close)
     lower_wick = min(c_open, c_close) - c_low
 
-    if (p_close < p_open) and (c_close > c_open) and (c_close >= p_open) and (c_open <= p_close) and c_body >= atr * 0.35:
-        patterns.append("BULL_ENGULFING")
-    if (p_close > p_open) and (c_close < c_open) and (c_close <= p_open) and (c_open >= p_close) and c_body >= atr * 0.35:
-        patterns.append("BEAR_ENGULFING")
-    if (lower_wick / safe_body) >= 2.0 and lower_wick > upper_wick * 1.5:
-        patterns.append("BULL_PINBAR")
-    if (upper_wick / safe_body) >= 2.0 and upper_wick > lower_wick * 1.5:
-        patterns.append("BEAR_PINBAR")
-
-    # Winning Lab Setup: EMA20 Trend Pullback Continuation
-    if trend_state == "STRONG_UP" and c_low <= ema20 * 1.0022 and c_close > c_open and c_close >= ema20:
-        patterns.append("PULLBACK_UP")
-    if trend_state == "STRONG_DOWN" and c_high >= ema20 * 0.9978 and c_close < c_open and c_close <= ema20:
-        patterns.append("PULLBACK_DOWN")
+    # [V12.2 TREND-ALIGNED PATTERNS] กรองแท่งเทียนให้ตรงฝั่งเทรนด์และยืนฝั่งเดียวกับ EMA20
+    if trend_state == "STRONG_UP" and c_close >= ema20:
+        if (p_close < p_open) and (c_close > c_open) and (c_close >= p_open) and (c_open <= p_close) and c_body >= atr * 0.35:
+            patterns.append("BULL_ENGULFING")
+        if (lower_wick / safe_body) >= 2.0 and lower_wick > upper_wick * 1.5:
+            patterns.append("BULL_PINBAR")
+        if c_low <= ema20 * 1.0030 and c_close > c_open:
+            patterns.append("PULLBACK_UP")
+    elif trend_state == "STRONG_DOWN" and c_close <= ema20:
+        if (p_close > p_open) and (c_close < c_open) and (c_close <= p_open) and (c_open >= p_close) and c_body >= atr * 0.35:
+            patterns.append("BEAR_ENGULFING")
+        if (upper_wick / safe_body) >= 2.0 and upper_wick > lower_wick * 1.5:
+            patterns.append("BEAR_PINBAR")
+        if c_high >= ema20 * 0.9970 and c_close < c_open:
+            patterns.append("PULLBACK_DOWN")
 
     now_th = datetime.now(TH_TZ)
     return {
@@ -292,6 +293,8 @@ def check_circuit_breaker(symbol: str = "") -> tuple[bool, str]:
         start_bal = _env_float("PORTFOLIO_USDT", 100.0)
 
         # 2. StoplossGuard: Consecutive losses across portfolio
+        if "closed_at" in closed.columns:
+            closed = closed.sort_values("closed_at")
         if len(closed) >= max_consec_losses:
             tail = closed.tail(max_consec_losses)
             if all(str(s).upper() == "LOSS" for s in tail["status"]):
@@ -439,12 +442,24 @@ def post_ai_veto(
         if side == "down" and entry <= regime["bb_lower"] * 0.999:
             reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
 
-        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + 1.2 * ATR)
+        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + 1.2 * ATR) + Auto-Snap เบาๆ
         min_sl_required = max(rules["sl_min_pct"], round(regime["atr_pct"] * 1.2, 3))
+        if 0 < sl_dist_pct < min_sl_required and sl_dist_pct >= (min_sl_required * 0.80):
+            sl = round(entry * (1.0 - min_sl_required / 100.0), 2) if side == "up" else round(entry * (1.0 + min_sl_required / 100.0), 2)
+            res["stop_loss"] = sl
+            sl_dist_pct = abs(entry - sl) / entry * 100.0
+            rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
         if sl_dist_pct < min_sl_required:
             reasons.append(f"VETO3_TIGHT_SL ({sl_dist_pct:.2f}% < floor {min_sl_required:.2f}%)")
 
-        # Veto 4: Economics (RR & Fee Coverage)
+        # Veto 4: Economics (RR & Fee Coverage) + Auto-Snap TP
+        if 0 < rr < rules["rr_min"] and rr >= (rules["rr_min"] * 0.85) and sl_dist_pct >= min_sl_required:
+            target_pct = sl_dist_pct * (rules["rr_min"] + 0.05)
+            tp = round(entry * (1.0 + target_pct / 100.0), 2) if side == "up" else round(entry * (1.0 - target_pct / 100.0), 2)
+            res["target_price"] = tp
+            tp_dist_pct = abs(tp - entry) / entry * 100.0
+            rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
+            res["rr"] = round(rr, 2)
         if rr < rules["rr_min"]:
             reasons.append(f"VETO4_LOW_RR ({rr:.2f} < {rules['rr_min']})")
         min_tp_fee = rules["fee_rt_pct"] * 4.0
