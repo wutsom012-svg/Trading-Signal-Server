@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
-"""Layer 3/4: Cause-Effect & Mistake Memory DB + 2025 (ปี 68) Gold Volatility Playbook."""
+"""Layer 3/4: Cause-Effect & Mistake Memory DB + Empirical 2025 (ปี 68) Gold Knowledge Base."""
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_FILE = BASE_DIR / "cache" / "cause_effect_db.jsonl"
+KB_2025_FILE = BASE_DIR / "cache" / "gold_2025_knowledge.json"
 TH_TZ = timezone(timedelta(hours=7))
 
 GOLD_2025_PLAYBOOK = """
 === 2025 (ปี 68) GOLD VOLATILITY REGIME PLAYBOOK ===
 1. Tariff & Geopolitical Whipsaw: ข่าวภาษี/สงครามทำให้ทองพุ่งแรงแล้วตบไส้กิน SL บ่อย ห้ามไล่ราคาเมื่อ RSI > 65 หรือราคาห่าง EMA20 เกิน 0.6%
-2. Central Bank & Safe-Haven Floor: ในปี 2025 ทองคำมีแรงซื้อรับจากธนาคารกลางและภาวะกลัวความเสี่ยง การ Short สวนเทรนด์ 4h ที่เป็นขาขึ้นมีโอกาสโดนลากสูงมาก
-3. DXY + US10Y Confluence: ทองคำวิ่งแรงและเป็นเทรนด์จริงที่สุดเมื่อ DXY และ US10Y วิ่งไปทางเดียวกัน (เช่น ทั้งคู่ร่วง = ทองพุ่งชัด) แต่ถ้า DXY กับ US10Y ขัดแย้งกัน ตลาดมักสะบัด Sideways
-4. High-Impact News Trap: ก่อน/หลังประกาศ CPI, NFP, FOMC 30-60 นาที ไส้เทียนจะยาวผิดปกติ ควรรอแท่ง 1h ปิดยืนยันโครงสร้างก่อนเข้า
+2. Central Bank & Safe-Haven Floor: การ Short สวนเทรนด์ 4h ที่เป็นขาขึ้นมีโอกาสโดนลากสูงมาก
+3. DXY + US10Y Confluence: ทองคำวิ่งชัดที่สุดเมื่อ DXY และ US10Y วิ่งไปทางเดียวกัน (เช่น ทั้งคู่ร่วง = ทองพุ่ง)
+4. High-Impact News Trap: ก่อน/หลังประกาศ CPI, NFP, FOMC 30-60 นาที ไส้เทียนยาวผิดปกติ ควรรอแท่ง 1h ปิดยืนยัน
 """
 
 
@@ -34,14 +35,12 @@ def record_trade_outcome(
     macro_shocks: list[str] | None = None,
     note: str = "",
 ):
-    """บันทึกผลปิดไม้จริง (WIN / LOSS / BE) ลงคลังความจำเพื่อใช้สอน AI ในรอบถัดไป"""
-    lesson = ""
     st = str(status or "").upper()
     if st == "LOSS":
         lesson = f"MISTAKE_WARNING: {symbol} {side.upper()} แพ้ ({pnl_usd:+.2f}$) ภายใต้ปัจจัย {macro_shocks or ['NORMAL']} — ระวังการเข้าซ้ำทรงเดิม"
     elif st == "WIN":
         lesson = f"WIN_PATTERN: {symbol} {side.upper()} ชนะ ({pnl_usd:+.2f}$) ภายใต้ปัจจัย {macro_shocks or ['NORMAL']}"
-    elif st == "BE":
+    else:
         lesson = f"BE_SAVED: {symbol} {side.upper()} รอดด้วยบังทุน 55% ({pnl_usd:+.2f}$)"
 
     append_cause_effect_record({
@@ -57,11 +56,34 @@ def record_trade_outcome(
     })
 
 
+def _load_2025_empirical_summary() -> str:
+    if not KB_2025_FILE.exists():
+        return ""
+    try:
+        kb = json.loads(KB_2025_FILE.read_text(encoding="utf-8"))
+        best = ", ".join(kb.get("best_setups", [])[:4]) or "N/A"
+        worst = ", ".join(kb.get("worst_setups", [])[:4]) or "N/A"
+        sess = ", ".join(kb.get("good_sessions", [])[:3]) or "N/A"
+        bad_h = kb.get("bad_th_hours_2025", [])
+        return (
+            f"\n=== 2025 (ปี 68) REAL BACKTEST DATA ({kb.get('period')}, {kb.get('candles_analyzed')} bars) ===\n"
+            f"- High-Edge Setups (เน้นเข้า): {best}\n"
+            f"- Low-Edge Traps (ระวัง/หลีกเลี่ยง): {worst}\n"
+            f"- Session Stats: {sess}\n"
+            f"- Low-WR Thai Hours in 2025: {bad_h}\n"
+            f"- Macro Regime Stats: {json.dumps(kb.get('by_macro', {}), ensure_ascii=False)}"
+        )
+    except Exception:
+        return ""
+
+
 def recall_relevant_lessons(symbol: str, limit: int = 6) -> str:
-    """ดึงบทเรียนไม้ที่เคยชนะ/พลาดล่าสุดของสินทรัพย์นี้มาแนบให้ Debate Agent อ่าน"""
     lines = []
     if "XAU" in symbol.upper() or "GOLD" in symbol.upper():
         lines.append(GOLD_2025_PLAYBOOK.strip())
+        emp = _load_2025_empirical_summary()
+        if emp:
+            lines.append(emp)
 
     if DB_FILE.exists():
         matched = []
@@ -75,7 +97,7 @@ def recall_relevant_lessons(symbol: str, limit: int = 6) -> str:
         except Exception:
             pass
         if matched:
-            lines.append("\n=== PAST TRADE MEMORY (WIN / LOSS LESSONS) ===")
+            lines.append("\n=== PAST LIVE TRADE MEMORY (WIN / LOSS LESSONS) ===")
             for m in matched[-limit:]:
                 lines.append(f"- [{m.get('logged_at')}] {m.get('lesson')}")
     return "\n".join(lines).strip()

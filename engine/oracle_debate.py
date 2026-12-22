@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Layer 2: Multi-Agent Debate & Risk Critic (TradingAgents + ai-hedge-fund + Gold Pro Context)."""
+"""Layer 2: Ultra-Fast 1-Shot Parallel Race Oracle (Debate + Judge combined, max 12s)."""
+import concurrent.futures
 import json
+import random
 import re
+import threading
+import time
 from pathlib import Path
+
+import json_repair
 import requests
 
 from engine.cause_effect_memory import recall_relevant_lessons
@@ -13,38 +19,97 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ORACLE_META_FILE = BASE_DIR / "cache" / "last_oracle_meta.json"
 
 
-def _quick_gemini(prompt: str, json_mode: bool = False, role_tag: str = "Oracle") -> str:
-    import random
+def _parallel_oracle_json(prompt: str, wait_cap: float = 12.0) -> tuple[dict | None, str]:
     keys = list(get_free_gemini_keys())
     if not keys:
-        return ""
-    random.shuffle(keys)
+        return None, ""
+    indexed = [(i + 1, k) for i, k in enumerate(keys)]
+    random.shuffle(indexed)
+    p1, p2, p3 = indexed[0], indexed[1 % len(indexed)], indexed[2 % len(indexed)]
+
+    plan = [
+        ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
+        ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
+        ("gemini-2.5-flash", p3[0], p3[1], 3, 2.0),
+    ]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1200},
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 1200,
+            "responseMimeType": "application/json",
+        },
     }
-    if json_mode:
-        payload["generationConfig"]["responseMimeType"] = "application/json"
 
-    # ใช้รุ่น 4 นำหน้า เพื่อเหตุ-ผลที่คมที่สุด แล้วค่อยไล่ลงรุ่น Flash เป็นตัวสำรอง
-    model_queue = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
-    for mdl in model_queue:
-        for k in keys[:3]:
-            try:
-                r = requests.post(
-                    f"{API_BASE_DEFAULT}/{mdl}:generateContent?key={k}",
-                    json=payload,
-                    timeout=25,
-                )
-                if r.status_code == 200:
-                    parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-                    if txt:
-                        print(f"🧠 [{role_tag}] วิเคราะห์สำเร็จด้วย {mdl}", flush=True)
-                        return txt
-            except Exception:
-                continue
-    return ""
+    results, errors = {}, {}
+    lock = threading.Lock()
+    ev = threading.Event()
+    wake_p3 = threading.Event()
+    stop = threading.Event()
+    t0 = time.monotonic()
+
+    def _run(mdl, ki, key, prio, delay):
+        if delay > 0:
+            wake_p3.wait(timeout=delay)
+        if stop.is_set():
+            return
+        try:
+            r = requests.post(f"{API_BASE_DEFAULT}/{mdl}:generateContent?key={key}", json=payload, timeout=16)
+            if r.status_code == 200:
+                parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                raw = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+                parsed = json_repair.loads(cleaned)
+                if isinstance(parsed, dict) and "macro_bias" in parsed:
+                    with lock:
+                        results[prio] = (mdl, parsed, time.monotonic() - t0)
+                        if prio == 1:
+                            stop.set()
+                            wake_p3.set()
+                    ev.set()
+                    return
+        except Exception:
+            pass
+        with lock:
+            errors[prio] = mdl
+            if 1 in errors and 2 in errors:
+                wake_p3.set()
+        ev.set()
+
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+    for item in plan:
+        ex.submit(_run, *item)
+
+    chosen = None
+    try:
+        while True:
+            elapsed = time.monotonic() - t0
+            with lock:
+                if 1 in results:
+                    chosen = results[1]
+                    break
+                if 2 in results and (1 in errors or elapsed >= 6.0):
+                    chosen = results[2]
+                    break
+                if 3 in results and ((1 in errors and 2 in errors) or elapsed >= wait_cap):
+                    chosen = results[3]
+                    break
+                if len(errors) >= 3 or elapsed >= wait_cap + 6.0:
+                    if results:
+                        chosen = results[min(results.keys())]
+                    break
+            ev.clear()
+            ev.wait(timeout=0.15)
+    finally:
+        stop.set()
+        wake_p3.set()
+        ex.shutdown(wait=False, cancel_futures=True)
+
+    if chosen:
+        mdl, data, dt = chosen
+        print(f"⚡ [Oracle Parallel Race] ชนะด้วย {mdl} ใน {dt:.1f}s (bias={data.get('macro_bias')}, avoid={data.get('avoid_side')})", flush=True)
+        return data, mdl
+    return None, ""
 
 
 def _save_oracle_meta(symbol: str, world: dict, gold_pro: dict | None):
@@ -77,48 +142,39 @@ def build_oracle_context(
     regime: dict | None = None,
     gold_pro: dict | None = None,
 ) -> str:
-    """Run Macro Radar + Gold Pro Session/SMC + Past Mistake Memory + Bull/Bear Debate."""
-    world = get_world_snapshot()
+    world = get_world_snapshot(use_cache=True)
     memory_txt = recall_relevant_lessons(symbol, limit=6)
     _save_oracle_meta(symbol, world, gold_pro)
 
-    bundle = (
+    prompt = (
+        "You are a Hedge Fund Research Team (Bull Analyst + Bear Analyst + Chief Risk Judge).\n"
+        "Use the 2025 empirical Gold backtest stats, live Cross-Assets (Oil/DXY/US10Y/VIX), Gold Killzones (NY ORB/Judas/SMC), and past mistakes.\n"
+        "Return ONLY valid JSON with exact keys:\n"
+        "{\n"
+        '  "bull_case": "1-2 short Thai points",\n'
+        '  "bear_case": "1-2 short Thai points",\n'
+        '  "cause_effect_chain": "เหตุ -> ผล สั้นๆ 1 บรรทัด",\n'
+        '  "risk_warning": "จุดเสี่ยง/ข่าวแดง/กับดักปี 68",\n'
+        '  "macro_bias": "BULLISH|BEARISH|NEUTRAL",\n'
+        '  "shock_level": "HIGH|MEDIUM|LOW",\n'
+        '  "avoid_side": "UP|DOWN|NONE",\n'
+        '  "oracle_summary_th": "สรุปฟันธงสั้นๆ 1-2 บรรทัด"\n'
+        "}\n\n"
         f"Asset: {symbol} ({interval})\n"
         f"Macro Assets: {json.dumps(world.get('assets', {}), ensure_ascii=False)}\n"
         f"Macro Shocks: {json.dumps(world.get('shocks', []), ensure_ascii=False)}\n"
-        f"Gold Session/SMC/Calendar: {json.dumps(gold_pro or {}, ensure_ascii=False)}\n"
-        f"Headlines: {json.dumps(world.get('headlines', [])[:8], ensure_ascii=False)}\n"
+        f"Gold Session/SMC/News: {json.dumps(gold_pro or {}, ensure_ascii=False)}\n"
+        f"Headlines: {json.dumps(world.get('headlines', [])[:6], ensure_ascii=False)}\n"
         f"Tech Regime: {json.dumps(regime or {}, ensure_ascii=False)}\n"
         f"{memory_txt}"
     )
 
-    debate_prompt = (
-        "You are a 2-person Hedge Fund Research Team (Bull Analyst vs Bear Analyst) inspired by TradingAgents.\n"
-        "Analyze Cause & Effect from Oil, DXY, US10Y, VIX, Gold Killzones (NY ORB / Asian Judas Sweep / FVG / BOS), Headlines, and 2025 Gold Volatility Playbook.\n"
-        "Output concise bullet points in Thai:\n"
-        "1) BULL_CASE (2 bullets)\n"
-        "2) BEAR_CASE (2 bullets)\n"
-        "3) CAUSE_AND_EFFECT_CHAIN (1 line: เหตุ -> ผล)\n"
-        "4) RISK_CRITIC_WARNING (1 line: จุดเสี่ยง/ข่าวแดงที่อาจทำให้แพ้)\n\n"
-        f"{bundle}"
-    )
-    debate_txt = _quick_gemini(debate_prompt, json_mode=False, role_tag="Oracle Debate")
-
-    judge_prompt = (
-        "You are the Chief Risk Judge. Based on the Bull/Bear debate, USD red-news alerts, and past trade mistakes below, "
-        "return ONLY JSON: {\"macro_bias\": \"BULLISH|BEARISH|NEUTRAL\", \"shock_level\": \"HIGH|MEDIUM|LOW\", "
-        "\"oracle_summary_th\": \"สรุปเหตุ->ผลสั้นๆ 2 บรรทัด\", \"avoid_side\": \"UP|DOWN|NONE\"}\n\n"
-        f"{debate_txt or bundle}"
-    )
-    verdict_raw = _quick_gemini(judge_prompt, json_mode=True, role_tag="Oracle Judge")
-    verdict_clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", verdict_raw.strip(), flags=re.IGNORECASE)
-
+    verdict, _ = _parallel_oracle_json(prompt, wait_cap=12.0)
     return (
-        f"=== V14 WORLD-AWARE GOLD PRO ORACLE ({world.get('timestamp_th')}) ===\n"
+        f"=== V14.3 FAST ORACLE + 2025 EMPIRICAL BRAIN ({world.get('timestamp_th')}) ===\n"
         f"Cross-Assets: {json.dumps(world.get('assets', {}), ensure_ascii=False)}\n"
         f"Macro Shocks: {world.get('shocks') or ['NONE']}\n"
         f"Gold Pro Session/SMC: {json.dumps(gold_pro or {}, ensure_ascii=False)}\n"
-        f"Oracle Judge Verdict: {verdict_clean or 'N/A'}\n"
-        f"Bull vs Bear Debate:\n{debate_txt or 'N/A'}\n"
+        f"Oracle Verdict JSON: {json.dumps(verdict or {}, ensure_ascii=False)}\n"
         f"{memory_txt}"
     )

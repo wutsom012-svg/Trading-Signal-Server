@@ -137,7 +137,7 @@ def main():
     parser.add_argument("--wick-ratio", type=float, default=1.8)
     parser.add_argument("--spike-mult", type=float, default=1.15)
     parser.add_argument("--conf", type=float, default=0.60)
-    parser.add_argument("--gain", type=float, default=1.40)
+    parser.add_argument("--gain", type=float, default=0.95)
     parser.add_argument("--cooldown", type=int, default=60)
     parser.add_argument("--quant", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
