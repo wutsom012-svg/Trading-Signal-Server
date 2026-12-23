@@ -16,6 +16,7 @@ HYBRID_STATE_FILE = BASE_DIR / "cache" / "hybrid_state.json"
 BOOM_STATE_FILE = BASE_DIR / "cache" / "boom_state.json"
 CRYPTO_BOOM_STATE_FILE = BASE_DIR / "cache" / "crypto_boom_state.json"
 TRAILING_STATE_FILE = BASE_DIR / "cache" / "trailing_state.json"
+HEARTBEAT_STATE_FILE = BASE_DIR / "cache" / "heartbeat_state.json"
 TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
@@ -662,6 +663,61 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         return None
 
 
+def _maybe_send_daily_heartbeat(
+    df: pd.DataFrame,
+    start_balance: float,
+    current_balance: float,
+    notify_telegram: bool = True,
+    override_token: str = "",
+    override_chat_id: str = "",
+    now_th: datetime | None = None,
+) -> bool:
+    """Send once-daily status heartbeat to FEEDBACK_CHAT_ID between 21:00 and 22:59 UTC+7."""
+    if not notify_telegram:
+        return False
+    now_dt = now_th or datetime.now(TH_TZ)
+    if not (21 <= now_dt.hour <= 22):
+        return False
+    today_str = now_dt.strftime("%Y-%m-%d")
+    hb_state = {}
+    if HEARTBEAT_STATE_FILE.exists():
+        try:
+            hb_state = json.loads(HEARTBEAT_STATE_FILE.read_text(encoding="utf-8"))
+            if not isinstance(hb_state, dict):
+                hb_state = {}
+        except Exception:
+            hb_state = {}
+    if hb_state.get("last_date") == today_str:
+        return False
+
+    st_col = df["status"].astype(str).str.upper() if (not df.empty and "status" in df.columns) else pd.Series([], dtype=str)
+    pending_df = df[st_col == "PENDING"] if not df.empty else df
+    done_df = df[st_col.isin(["WIN", "LOSS", "BE", "TIMEOUT"])] if not df.empty else df
+    today_closed = done_df[done_df["closed_at"].astype(str).str.startswith(today_str)] if (not done_df.empty and "closed_at" in done_df.columns) else done_df.iloc[0:0]
+    today_pnl = float(pd.to_numeric(today_closed["pnl_usd"], errors="coerce").fillna(0.0).sum()) if (not today_closed.empty and "pnl_usd" in today_closed.columns) else 0.0
+    wins_n = int((st_col == "WIN").sum())
+    losses_n = int((st_col == "LOSS").sum())
+    be_n = int((st_col == "BE").sum())
+    to_n = int((st_col == "TIMEOUT").sum())
+    net_usd = current_balance - start_balance
+    pend_list = ", ".join(f"{r.symbol}({r.mode})" for _, r in pending_df.head(3).iterrows()) if not pending_df.empty else "ไม่มี"
+
+    msg = (
+        f"💓 DAILY HEARTBEAT (V15.9 | {now_dt.strftime('%Y-%m-%d %H:%M TH')})\n"
+        f"🟢 ระบบบอททำงานปกติครบ 3 ขา (Gold Mode A | Gold Macro Boom | BTC Squeeze V3.2)\n"
+        f"📌 ไม้ค้าง PENDING: {len(pending_df)} ไม้ [{pend_list}]\n"
+        f"📅 ปิดวันนี้: {len(today_closed)} ไม้ (PnL วันนี้: {today_pnl:+.2f}$)\n"
+        f"💰 พอร์ตจำลอง: ${current_balance:.2f} ({net_usd:+.2f}$ จาก ${start_balance:.0f})\n"
+        f"📊 สะสมทั้งหมด: {wins_n}W / {losses_n}L / {be_n}BE / {to_n}TO"
+    )
+    sent = send_feedback_telegram(msg, None, override_token, override_chat_id)
+    if sent:
+        HEARTBEAT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        HEARTBEAT_STATE_FILE.write_text(json.dumps({"last_date": today_str, "sent_at_th": now_dt.strftime("%Y-%m-%d %H:%M:%S TH"), "balance": round(current_balance, 2), "pending": int(len(pending_df))}, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"💓 ส่ง Daily Heartbeat ประจำวันที่ {today_str} เรียบร้อย")
+    return sent
+
+
 def check_and_feedback(notify_telegram: bool = True, override_token: str = "", override_chat_id: str = "") -> dict:
     start_balance, risk_pct, leverage, _ = _get_paper_config("")
 
@@ -993,6 +1049,13 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 override_token=override_token,
                 override_chat_id=override_chat_id,
             )
+
+    _maybe_send_daily_heartbeat(
+        df, start_balance, current_balance,
+        notify_telegram=notify_telegram,
+        override_token=override_token,
+        override_chat_id=override_chat_id,
+    )
 
     return {
         "checked": len(df),

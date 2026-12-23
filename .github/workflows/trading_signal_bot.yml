@@ -145,18 +145,9 @@ jobs:
               ;;
           esac
 
-      - name: Commit Charts, State & Memory (Safe Rebase)
+      - name: Commit & Sync State (Safe Push + Optional GAS Webhook)
+        env:
+          GAS_SYNC_WEBHOOK_URL: ${{ secrets.GAS_SYNC_WEBHOOK_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add charts/ 2>/dev/null || true
-          git add -f lessons/ cache/boom_state.json cache/crypto_boom_state.json cache/trailing_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V15.5 signals, charts & state"
-            for i in 1 2 3; do
-              git pull --rebase origin main && git push origin main && break
-              sleep 3
-            done
-          else
-            echo "ℹ️ ไม่มีไฟล์สถานะใหม่ต้อง Commit"
-          fi
+          bash scripts/safe_git_push.sh "chore(signal): update V15.9 charts & state"

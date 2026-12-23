@@ -267,7 +267,7 @@ def append_crypto_boom_csv(ref_id: str, symbol: str, interval: str, side: str, e
 
 
 def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_threshold: float = 3.2, cooldown_mins: int = 90, force: bool = False, dry_run: bool = False):
-    from boom_hunter import format_vip_position_sizing, send_boom_telegram
+    from boom_hunter import format_vip_position_sizing, save_news_intel, send_boom_telegram
     from engine.cause_effect_memory import recall_relevant_lessons
     from engine.crypto_squeeze_radar import get_crypto_breaking_news, get_futures_metrics
     from engine.oracle_debate import _parallel_oracle_json, _save_oracle_meta
@@ -344,6 +344,8 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
 
         if news_cache is None:
             news_cache = get_crypto_breaking_news(use_cache=True, limit=10)
+            if not dry_run:
+                save_news_intel("crypto_squeeze", news_cache[:8])
 
         side = setup["side"]
         trigger = setup["trigger"]

@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 BASE_DIR = Path(__file__).resolve().parent
 CACHE_DIR = BASE_DIR / "cache"
 STATE_FILE = CACHE_DIR / "boom_state.json"
+NEWS_INTEL_FILE = CACHE_DIR / "news_intel.json"
 INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
 TH_TZ = timezone(timedelta(hours=7))
 
@@ -87,6 +88,36 @@ def load_state() -> dict:
         except Exception:
             pass
     return {"last_sent_ts": {}, "last_analyzed": {}}
+
+
+def save_news_intel(source_tag: str, items: list[str], max_items: int = 30) -> bool:
+    """Silently persist breaking headlines to cache/news_intel.json (writes only on genuinely new headlines)."""
+    clean = [str(x).strip() for x in (items or []) if str(x).strip()]
+    if not clean:
+        return False
+    data = {"updated_th": "", "items": []}
+    if NEWS_INTEL_FILE.exists():
+        try:
+            old = json.loads(NEWS_INTEL_FILE.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("items"), list):
+                data = old
+        except Exception:
+            pass
+    existing_titles = {str(e.get("title", "")).strip() for e in data["items"] if isinstance(e, dict)}
+    now_th = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M TH")
+    added = 0
+    for title in clean:
+        if title not in existing_titles:
+            data["items"].append({"time_th": now_th, "source": source_tag, "title": title})
+            existing_titles.add(title)
+            added += 1
+    if added == 0:
+        return False
+    data["updated_th"] = now_th
+    data["items"] = data["items"][-max_items:]
+    NEWS_INTEL_FILE.parent.mkdir(parents=True, exist_ok=True)
+    NEWS_INTEL_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
 
 
 def save_state(state: dict):
@@ -329,6 +360,8 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
     gold_pro = analyze_gold_pro(df, symbol=symbol, interval=interval, strategy="ALL_PRO")
     world = get_world_snapshot(use_cache=True)
+    if not dry_run:
+        save_news_intel("gold_macro", list(gold_pro.get("usd_red_news", [])[:4]) + list(world.get("headlines", [])[:6]))
 
     if not force and gold_pro.get("rollover_blocked"):
         print(f"🚫 [MACRO BOOM] บล็อกช่วง Rollover สเปรดถ่าง ({gold_pro.get('th_time')})", flush=True)

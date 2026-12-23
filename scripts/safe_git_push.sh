@@ -16,9 +16,9 @@ for target in \
   cache/boom_state.json \
   cache/crypto_boom_state.json \
   cache/trailing_state.json \
-  cache/news_state.json \
+  cache/news_intel.json \
+  cache/heartbeat_state.json \
   cache/risk_guard_state.json \
-  cache/seen_news_ids.json \
   cache/pending_live_signals.json \
   cache/trade_lessons.json \
   cache/cause_effect_db.jsonl \
@@ -41,6 +41,14 @@ git commit -m "$COMMIT_MSG"
 for attempt in 1 2 3; do
   if git pull --rebase --autostash origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
     echo "✅ Push กลับเข้า $BRANCH สำเร็จ (รอบที่ $attempt)"
+    if [ -n "${GAS_SYNC_WEBHOOK_URL:-}" ]; then
+      curl -fsSL --max-time 8 -X POST \
+        -H "Content-Type: application/json" \
+        -d "{\"secret\":\"${SYNC_SECRET:-}\",\"source\":\"github_actions\"}" \
+        "$GAS_SYNC_WEBHOOK_URL" >/dev/null 2>&1 \
+        && echo "☁️ แจ้ง GAS Sync Webhook อัปเดต Drive ทันทีสำเร็จ" \
+        || echo "⚠️ GAS Sync Webhook ไม่ตอบกลับ (รอซิงก์รอบ 6 ชม. ตามปกติ)"
+    fi
     exit 0
   fi
   echo "⚠️ Push ชนกัน รอ 5 วินาทีแล้วลองใหม่ ($attempt/3)..."
