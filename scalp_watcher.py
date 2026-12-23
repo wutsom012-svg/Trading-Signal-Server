@@ -170,8 +170,9 @@ def invoke_scalp(args, symbol: str, active_provider: str, active_model: str) -> 
         print(proc.stderr)
 
     sent = ("Chart sent to Telegram" in out_txt) or ("Signal sent to Telegram" in out_txt)
-    passed_dry = args.dry_run and ("Signal below thresholds" not in out_txt) and ("POST-AI HARD VETO" not in out_txt) and ("Chart image saved" in out_txt)
-    if sent or passed_dry:
+    if args.dry_run:
+        print("🧪 [DRY RUN] ข้ามการเขียนไม้ทดสอบลง chart_index.csv")
+    elif sent:
         from helper.chart_archiver import archive_chart
         archive_chart("scalp", symbol, args.interval, min_mtime=t_start)
     return sent
@@ -234,13 +235,14 @@ def main():
 
                 if args.force or (info["triggers"] and not already_done):
                     signal_fired = invoke_scalp(args, sym, active_provider, active_model)
-                    state.setdefault("last_analyzed", {})[cd_key] = dedup_key
-                    if signal_fired:
-                        state.setdefault("last_sent_ts", {})[cd_key] = time.time()
-                        print(f"🔒 ส่งสัญญาณ {sym} สำเร็จ -> เริ่ม Cooldown {args.cooldown} นาที")
-                    else:
-                        print("ℹ️ ยังไม่ได้ส่งสัญญาณจริง -> ไม่นับ Cooldown")
-                    _save_state(state)
+                    if not args.dry_run:
+                        state.setdefault("last_analyzed", {})[cd_key] = dedup_key
+                        if signal_fired:
+                            state.setdefault("last_sent_ts", {})[cd_key] = time.time()
+                            print(f"🔒 ส่งสัญญาณ {sym} สำเร็จ -> เริ่ม Cooldown {args.cooldown} นาที")
+                        else:
+                            print("ℹ️ ยังไม่ได้ส่งสัญญาณจริง -> ไม่นับ Cooldown")
+                        _save_state(state)
                 elif info["triggers"] and already_done:
                     print(f"⏭️ รอบ {dedup_key} วิเคราะห์ไปแล้ว -> ข้าม")
                 else:

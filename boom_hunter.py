@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V15 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
+"""V15.4 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
 import argparse
 import csv
 import json
@@ -23,6 +23,7 @@ CSV_HEADERS = [
     "ref_id", "record_id", "timestamp", "mode", "interval", "symbol",
     "scenario", "entry_price", "target_price", "stop_loss", "confidence",
     "rr", "model_name", "status", "pnl_pct", "closed_at", "chart_path",
+    "pnl_usd", "fee_usd", "balance_after",
 ]
 
 
@@ -41,6 +42,29 @@ def load_env_vars() -> dict:
     return env
 
 
+def format_vip_position_sizing(entry: float, sl: float) -> str:
+    """Compute realistic capped Position Sizing for VIP Telegram alerts."""
+    env = load_env_vars()
+    try:
+        portfolio = float(env.get("PORTFOLIO_USDT", 100.0))
+        risk_pct = float(env.get("RISK_PCT", 2.0))
+        lev = float(env.get("TRADE_LEVERAGE", 5.0))
+    except (TypeError, ValueError):
+        portfolio, risk_pct, lev = 100.0, 2.0, 5.0
+
+    sl_ratio = max(abs(entry - sl) / max(entry, 1e-9), 1e-5)
+    risk_usd = portfolio * (risk_pct / 100.0)
+    raw_notional = risk_usd / sl_ratio
+    max_notional = portfolio * lev
+    notional = min(raw_notional, max_notional)
+    margin = notional / max(lev, 1.0)
+    actual_risk = notional * sl_ratio
+    return (
+        f"💰 ขนาดไม้ (พอร์ต ${portfolio:.0f} | {lev:g}x): "
+        f"ขนาด ${notional:.1f} | Margin ${margin:.1f} | เสี่ยงจริง ~${actual_risk:.2f}"
+    )
+
+
 def get_boom_telegram_creds() -> tuple[str, str, bool]:
     """Return (token, chat_id, is_fallback). Uses BOOM_CHAT_ID first, falls back to TELEGRAM_CHAT_ID."""
     env = load_env_vars()
@@ -57,10 +81,12 @@ def load_state() -> dict:
         try:
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                data.setdefault("last_sent_ts", {})
+                data.setdefault("last_analyzed", {})
                 return data
         except Exception:
             pass
-    return {"last_sent_ts": {}}
+    return {"last_sent_ts": {}, "last_analyzed": {}}
 
 
 def save_state(state: dict):
@@ -97,7 +123,6 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
     bull_score, bear_score = 0.0, 0.0
     bull_reasons, bear_reasons = [], []
 
-    # 1. DXY (USD Index)
     dxy_4h = float(dxy.get("chg_4h", 0.0) or 0.0)
     if dxy_4h <= -0.30:
         bull_score += 1.5
@@ -106,7 +131,6 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
         bear_score += 1.5
         bear_reasons.append(f"DXY พุ่งแรง ({dxy_4h:+.2f}% 4h)")
 
-    # 2. US10Y (10Y Treasury Yield)
     y_4h = float(us10y.get("chg_4h", 0.0) or 0.0)
     if y_4h <= -1.00:
         bull_score += 1.5
@@ -115,21 +139,18 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
         bear_score += 1.5
         bear_reasons.append(f"US10Y พุ่ง ({y_4h:+.2f}% 4h)")
 
-    # 3. Crude Oil (Inflation / Geopolitics)
     oil_4h = float(oil.get("chg_4h", 0.0) or 0.0)
     oil_24h = float(oil.get("chg_24h", 0.0) or 0.0)
     if oil_4h >= 1.50 or oil_24h >= 3.00:
         bull_score += 1.0
         bull_reasons.append(f"น้ำมันพุ่ง ({oil_4h:+.2f}% 4h / {oil_24h:+.2f}% 24h)")
 
-    # 4. VIX (Risk-Off / Safe-Haven Fear)
     vix_p = float(vix.get("price", 0.0) or 0.0)
     vix_4h = float(vix.get("chg_4h", 0.0) or 0.0)
     if vix_p >= 20.0 or vix_4h >= 5.0:
         bull_score += 1.0
         bull_reasons.append(f"VIX ตื่นกลัว ({vix_p:.1f} / {vix_4h:+.1f}% 4h)")
 
-    # 5. USD Red News Volatility Catalyst (adds weight only to existing dominant direction)
     if red_news:
         if bull_score >= bear_score and bull_score > 0:
             bull_score += 1.0
@@ -139,17 +160,11 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
             bear_reasons.append(f"ข่าวแดง USD: {red_news[0]}")
 
     if bull_score >= bear_score and bull_score > 0:
-        side = "UP"
-        score = bull_score
-        reasons = bull_reasons
+        side, score, reasons = "UP", bull_score, bull_reasons
     elif bear_score > bull_score:
-        side = "DOWN"
-        score = bear_score
-        reasons = bear_reasons
+        side, score, reasons = "DOWN", bear_score, bear_reasons
     else:
-        side = "NONE"
-        score = 0.0
-        reasons = []
+        side, score, reasons = "NONE", 0.0, []
 
     return {
         "side": side,
@@ -191,7 +206,6 @@ def draw_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol: str, 
         savefig=dict(fname=str(out_path), dpi=130, bbox_inches="tight"),
     )
 
-    # Stamp clean top banner
     try:
         img = Image.open(out_path).convert("RGB")
         w, h = img.size
@@ -209,10 +223,7 @@ def draw_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol: str, 
 def append_boom_csv(ref_id: str, symbol: str, interval: str, side: str, entry: float, tp: float, sl: float, conf: float, rr: float, model_name: str, chart_rel: str):
     INDEX_CSV.parent.mkdir(parents=True, exist_ok=True)
     file_exists = INDEX_CSV.exists() and INDEX_CSV.stat().st_size > 0
-    if file_exists:
-        existing_cols = list(pd.read_csv(INDEX_CSV, nrows=0).columns)
-    else:
-        existing_cols = CSV_HEADERS
+    existing_cols = list(pd.read_csv(INDEX_CSV, nrows=0).columns) if file_exists else CSV_HEADERS
 
     row = {
         "ref_id": ref_id,
@@ -280,7 +291,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     from helper.risk_guard import compute_market_regime, get_htf_trend_state
 
     print("=" * 68, flush=True)
-    print(f"💥 [V15 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
+    print(f"💥 [V15.4 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
     print("=" * 68, flush=True)
 
     if not force and has_open_boom_trade(symbol):
@@ -302,6 +313,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
         return
 
     regime = compute_market_regime(df)
+    candle_time = str(regime.get("candle_time", ""))
     htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
     gold_pro = analyze_gold_pro(df, symbol=symbol, interval=interval, strategy="ALL_PRO")
     world = get_world_snapshot(use_cache=True)
@@ -317,12 +329,11 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     smc_sigs = list(gold_pro.get("smc_signals", [])) + list(gold_pro.get("pro_triggers", []))
 
     print(
-        f"🌍 [MACRO BOOM] ราคา: {regime['price']} | 4H: {htf_dir} | ADX: {regime['adx']} | "
+        f"🌍 [MACRO BOOM] แท่ง: {candle_time} | ราคา: {regime['price']} | 4H: {htf_dir} | ADX: {regime['adx']} | "
         f"MacroScore: {score} ({side}, {factors} ปัจจัย) | Triggers: {smc_sigs or ['NONE']}",
         flush=True,
     )
 
-    # 1) ต้องมีแรงกระแทกมหภาคระดับสูง (>= 2 ปัจจัย & คะแนน >= 2.5)
     if not force:
         if side == "NONE" or factors < 2 or score < 2.5:
             print("😴 [MACRO BOOM] ตลาดโลกยังสงบ (ปัจจัยมหภาคไม่ครบ 2 ตัว) -> ซุ่มรอต่อไป", flush=True)
@@ -331,18 +342,20 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
             print(f"🚫 [MACRO BOOM] ทิศ Macro ({side}) ขัดกับเทรนด์ใหญ่ {htf_tf} ({htf_dir}) -> ข้าม", flush=True)
             return
 
-        # 2) ต้องมีการยืนยันโครงสร้างกราฟ 1H (BOS / NY_ORB / FVG / หรือ ADX >= 22 ตามเทรนด์)
         up_struct = any(s in smc_sigs for s in ("BOS_UP", "NY_ORB_UP", "FVG_BULL", "JUDAS_SWEEP_BUY")) or (regime["adx"] >= 22 and regime["ema_20_50_dir"] == "UP")
         dn_struct = any(s in smc_sigs for s in ("BOS_DOWN", "NY_ORB_DOWN", "FVG_BEAR", "JUDAS_SWEEP_SELL")) or (regime["adx"] >= 22 and regime["ema_20_50_dir"] == "DOWN")
         if (side == "UP" and not up_struct) or (side == "DOWN" and not dn_struct):
             print("🚫 [MACRO BOOM] มหภาคมาแล้ว แต่โครงสร้างกราฟ 1H ยังไม่คอนเฟิร์ม -> รอแท่งถัดไป", flush=True)
+            return
+
+        if candle_time and (state.get("last_analyzed") or {}).get(symbol) == candle_time:
+            print(f"⏭️ [MACRO BOOM] แท่ง {candle_time} ให้ Oracle วิเคราะห์ไปแล้ว -> ข้ามเพื่อไม่เปลืองคีย์", flush=True)
             return
     else:
         if side == "NONE":
             side = "UP" if htf_dir == "UP" else "DOWN"
             macro_eval["reasons"] = macro_eval["reasons"] or [f"FORCED_TEST (HTF:{htf_dir})"]
 
-    # 3) ให้ V14.3 Fast Oracle Judge ยืนยันขั้นสุดท้าย (ห้ามขัดกับ avoid_side)
     _save_oracle_meta(symbol, world, gold_pro)
     memory_txt = recall_relevant_lessons(symbol, limit=5)
     prompt = (
@@ -363,11 +376,14 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     approved = bool(verdict.get("approve", True))
     conf = round(float(verdict.get("confidence", 0.75) or 0.75), 2)
 
+    if not dry_run and candle_time:
+        state.setdefault("last_analyzed", {})[symbol] = candle_time
+        save_state(state)
+
     if not force and (not approved or avoid_side == side):
         print(f"🛡️ [MACRO BOOM] Oracle Judge สั่งเบรก (approve={approved}, avoid={avoid_side}) -> ยกเลิกไม้", flush=True)
         return
 
-    # 4) คำนวณจุดเข้า + SL 1.8 ATR + Trail Start 1.5R + เป้าลากสูงสุด 5.0R
     entry = round(float(regime["price"]), 2)
     atr = float(regime["atr"])
     sl_dist = max(atr * 1.8, entry * 0.0050)
@@ -381,6 +397,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
         tp = round(entry - sl_dist * 5.0, 2)
 
     sl_pct = round((sl_dist / entry) * 100.0, 2)
+    sizing_line = format_vip_position_sizing(entry, sl)
     now_str = datetime.now(TH_TZ).strftime("%Y%m%d_%H%M%S")
     ref_id = f"REF-BOOM-1H-{now_str}"
     chart_path = BASE_DIR / "charts" / "macro_boom" / interval / symbol / f"{ref_id}_{symbol}_{side}.png"
@@ -391,7 +408,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     dir_icon = "🚀 BUY (ขาขึ้น)" if side == "UP" else "🩸 SELL (ขาลง)"
 
     caption = (
-        f"💥 MACRO BOOM HUNTER (V15) — รอบใหญ่มาแล้ว!\n"
+        f"💥 MACRO BOOM HUNTER (V15.4) — รอบใหญ่มาแล้ว!\n"
         f"🔖 รหัส: {ref_id}\n"
         f"🥇 สินทรัพย์: {symbol} ({interval}) | {dir_icon}\n"
         f"🌍 ปัจจัยโลก ({factors} ข้อ | คะแนน {score}):\n"
@@ -402,13 +419,14 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
         f"  • SL เริ่มต้น: {sl} (-{sl_pct}% | 1.8 ATR)\n"
         f"  • ล็อกทุน + เริ่มลาก SL: {trail_start} (+1.5R)\n"
         f"  • เป้าลากสูงสุด: {tp} (+5.0R)\n"
+        f"{sizing_line}\n"
         f"📌 มุมมอง Oracle ({winner_mdl or 'MacroRule'} | Conf {conf}): {summary_th}"
     )
 
     print("\n" + caption + "\n", flush=True)
 
     if dry_run:
-        print("🧪 [DRY RUN] ไม่ส่ง Telegram และไม่บันทึกลง chart_index.csv", flush=True)
+        print("🧪 [DRY RUN] ไม่ส่ง Telegram, ไม่บันทึก State และไม่บันทึกลง chart_index.csv", flush=True)
         return
 
     append_boom_csv(
@@ -421,7 +439,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
         sl=sl,
         conf=conf,
         rr=5.0,
-        model_name=winner_mdl or "macro_boom_v15",
+        model_name=winner_mdl or "macro_boom_v154",
         chart_rel=str(chart_path.relative_to(BASE_DIR)),
     )
     send_boom_telegram(caption, chart_path)
@@ -432,7 +450,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="V15 Macro Boom Hunter")
+    p = argparse.ArgumentParser(description="V15.4 Macro Boom Hunter")
     p.add_argument("-s", "--symbol", default="XAUUSD")
     p.add_argument("--interval", default="1h")
     p.add_argument("--cooldown", type=int, default=360)

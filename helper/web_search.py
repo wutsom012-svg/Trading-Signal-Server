@@ -16,9 +16,12 @@ DEFAULT_SEARCH_TERMS = [
 
 # Function: build_search_query
 def build_search_query(symbol: str) -> str:
-    base_symbol = symbol.replace("USDT", "").replace("USD", "")
+    sym_u = str(symbol or "").upper().strip()
+    if sym_u in {"XAUUSD", "XAU", "GOLD", "GC=F"}:
+        return "Gold XAUUSD Fed DXY macro news market"
+    base_symbol = sym_u.replace("USDT", "").replace("USD", "")
     base_symbol = re.sub(r"[^A-Za-z0-9]+", " ", base_symbol).strip().upper()
-    terms = [base_symbol or symbol]
+    terms = [base_symbol or sym_u]
     terms.extend(DEFAULT_SEARCH_TERMS)
     return " ".join(terms)
 

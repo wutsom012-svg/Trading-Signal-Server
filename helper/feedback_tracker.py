@@ -15,6 +15,7 @@ SCALP_STATE_FILE = BASE_DIR / "cache" / "scalp_state.json"
 HYBRID_STATE_FILE = BASE_DIR / "cache" / "hybrid_state.json"
 BOOM_STATE_FILE = BASE_DIR / "cache" / "boom_state.json"
 CRYPTO_BOOM_STATE_FILE = BASE_DIR / "cache" / "crypto_boom_state.json"
+TRAILING_STATE_FILE = BASE_DIR / "cache" / "trailing_state.json"
 TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
@@ -36,6 +37,24 @@ def _load_env_vars() -> dict:
             if v and not env_vars.get(k):
                 env_vars[k] = v
     return env_vars
+
+
+def _load_trailing_state() -> dict:
+    if not TRAILING_STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(TRAILING_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_trailing_state(state: dict):
+    try:
+        TRAILING_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TRAILING_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _safe_load_json_list(path: Path) -> list:
@@ -325,6 +344,7 @@ def _record_trade_case(
     hit_time: str,
     c_df: pd.DataFrame,
     be_would_save: bool = False,
+    mode: str = "",
 ):
     try:
         sl_dist_pct = round(abs(entry - sl) / entry * 100.0, 2) if entry else 0.0
@@ -372,12 +392,16 @@ def _record_trade_case(
             if not notes:
                 notes.append("clean structure hit TP")
         else:
-            if side == "up" and trend_tag == "below_ema20":
-                notes.append("UP below EMA20 (counter-trend)")
-            elif side == "down" and trend_tag == "above_ema20":
-                notes.append("DOWN above EMA20 (counter-trend)")
-            if sl_dist_pct < tight_sl_limit:
-                notes.append(f"tight SL ({sl_dist_pct}% < {tight_sl_limit}%)")
+            is_sweep_case = (str(mode).lower() == "crypto_boom") and ("SWEEP" in str(ref_id).upper())
+            if is_sweep_case:
+                notes.append("liquidity sweep failed (price broke wick extremity)")
+            else:
+                if side == "up" and trend_tag == "below_ema20":
+                    notes.append("UP below EMA20 (counter-trend)")
+                elif side == "down" and trend_tag == "above_ema20":
+                    notes.append("DOWN above EMA20 (counter-trend)")
+                if sl_dist_pct < tight_sl_limit:
+                    notes.append(f"tight SL ({sl_dist_pct}% < {tight_sl_limit}%)")
             if 0 <= dur_mins <= rapid_stop_mins:
                 notes.append(f"stopped out rapidly in {dur_mins}m")
             if side == "up" and rsi_zone == "overbought":
@@ -393,6 +417,7 @@ def _record_trade_case(
             "ref_id": ref_id,
             "outcome": outcome,
             "closed_at": hit_time,
+            "mode": mode or "std",
             "symbol": symbol,
             "interval": tf,
             "side": side,
@@ -573,6 +598,20 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             lines.append(f"  {s:4s}: {sw}W / {sl}L (WR: {swr:.1f}%) | Net PnL: {spnl:+.2f}$")
 
         lines.append("")
+        lines.append("--- PERFORMANCE BY MODE (แยกขาหลัก vs VIP Boom) ---")
+        if "mode" in all_done_df.columns and not all_done_df.empty:
+            for m_name, sub in all_done_df.groupby(all_done_df["mode"].fillna("std").astype(str).str.lower()):
+                mw = int((sub["status"].astype(str).str.upper() == "WIN").sum())
+                ml = int((sub["status"].astype(str).str.upper() == "LOSS").sum())
+                mb = int((sub["status"].astype(str).str.upper() == "BE").sum())
+                mwl = mw + ml
+                mwr = (mw / mwl * 100.0) if mwl > 0 else 0.0
+                mpnl = float(pd.to_numeric(sub["pnl_usd"], errors="coerce").fillna(0).sum())
+                lines.append(f"  {str(m_name):12s}: {mw}W / {ml}L / {mb}BE (WR: {mwr:.1f}%) | Net PnL: {mpnl:+.2f}$")
+        else:
+            lines.append("  (No closed trades yet)")
+
+        lines.append("")
         lines.extend(_duckdb_analytics_lines(closed_df))
 
         lines.append("")
@@ -649,6 +688,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
     current_balance = max(0.0, start_balance + realized_pnl)
 
     candle_cache = {}
+    trailing_state = _load_trailing_state()
+    trailing_dirty = False
     new_closed_count = 0
 
     for idx, row in df.iterrows():
@@ -690,7 +731,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 continue
 
         eval_df = candle_cache[eval_key]
-        start_time = sig_time.ceil("min") if eval_tf == "1m" else sig_time
+        start_time = sig_time.floor("min") if eval_tf == "1m" else (sig_time - pd.Timedelta(seconds=60))
         future_bars = eval_df[eval_df["time"] >= start_time]
 
         row_mode = str(row.get("mode", "")).lower().strip()
@@ -700,18 +741,22 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         be_trigger_price = entry + (tp - entry) * be_ratio
         be_buf = 0.0006 if is_gold_sym else 0.0012
         be_sl_price = entry * (1.0 + be_buf) if side == "up" else entry * (1.0 - be_buf)
-        active_sl = sl
-        reached_be_zone = False
+        saved_tr = trailing_state.get(ref_id, {}) if isinstance(trailing_state, dict) else {}
+        active_sl = float(saved_tr.get("active_sl", sl))
+        reached_be_zone = bool(saved_tr.get("reached_be_zone", False))
+        hit_55_zone = bool(saved_tr.get("hit_55_zone", False))
+        tp_55_price = entry + (tp - entry) * 0.55
         outcome, hit_time, pnl_pct = None, "-", 0.0
 
         if is_boom_mode:
-            # [V15 MACRO BOOM TRAILING STOP] เริ่มลาก SL เมื่อวิ่งถึง +1.5R และลากตาม Peak ห่าง 1.2R จนกว่าจะชน
             risk_dist = max(abs(entry - sl), entry * 0.003)
-            trail_armed = False
-            peak_p = entry
+            trail_armed = bool(saved_tr.get("trail_armed", False))
+            peak_p = float(saved_tr.get("peak_p", entry))
             for _, bar in future_bars.iterrows():
                 high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
                 if side == "up":
+                    if high_p >= tp_55_price:
+                        hit_55_zone = True
                     if low_p <= active_sl:
                         pnl_pct = ((active_sl - entry) / entry) * 100.0
                         outcome = "WIN" if (trail_armed and pnl_pct >= 0.25) else ("BE" if trail_armed else "LOSS")
@@ -731,6 +776,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                         if trailed > active_sl:
                             active_sl = trailed
                 elif side == "down":
+                    if low_p <= tp_55_price:
+                        hit_55_zone = True
                     if high_p >= active_sl:
                         pnl_pct = ((entry - active_sl) / entry) * 100.0
                         outcome = "WIN" if (trail_armed and pnl_pct >= 0.25) else ("BE" if trail_armed else "LOSS")
@@ -749,10 +796,27 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                         trailed = peak_p + risk_dist * 1.2
                         if trailed < active_sl:
                             active_sl = trailed
+            if outcome:
+                if ref_id in trailing_state:
+                    del trailing_state[ref_id]
+                    trailing_dirty = True
+            else:
+                new_tr = {
+                    "trail_armed": trail_armed,
+                    "peak_p": round(peak_p, 6),
+                    "active_sl": round(active_sl, 6),
+                    "reached_be_zone": reached_be_zone,
+                    "hit_55_zone": hit_55_zone,
+                }
+                if trailing_state.get(ref_id) != new_tr:
+                    trailing_state[ref_id] = new_tr
+                    trailing_dirty = True
         else:
             for _, bar in future_bars.iterrows():
                 high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
                 if side == "up":
+                    if high_p >= tp_55_price:
+                        hit_55_zone = True
                     if low_p <= active_sl:
                         outcome = "BE" if reached_be_zone else "LOSS"
                         pnl_pct = ((active_sl - entry) / entry) * 100.0
@@ -765,6 +829,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                         reached_be_zone = True
                         active_sl = be_sl_price
                 elif side == "down":
+                    if low_p <= tp_55_price:
+                        hit_55_zone = True
                     if high_p >= active_sl:
                         outcome = "BE" if reached_be_zone else "LOSS"
                         pnl_pct = ((entry - active_sl) / entry) * 100.0
@@ -776,6 +842,19 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     if not reached_be_zone and low_p <= be_trigger_price:
                         reached_be_zone = True
                         active_sl = be_sl_price
+            if outcome:
+                if ref_id in trailing_state:
+                    del trailing_state[ref_id]
+                    trailing_dirty = True
+            elif reached_be_zone or hit_55_zone:
+                new_tr = {
+                    "active_sl": round(active_sl, 6),
+                    "reached_be_zone": reached_be_zone,
+                    "hit_55_zone": hit_55_zone,
+                }
+                if trailing_state.get(ref_id) != new_tr:
+                    trailing_state[ref_id] = new_tr
+                    trailing_dirty = True
 
         if outcome:
             _, sym_risk_pct, sym_leverage, sym_fee_pct = _get_paper_config(sym)
@@ -820,7 +899,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 _record_trade_case(
                     outcome, ref_id, sym, tf, side, entry, tp, sl,
                     pnl_pct, net_pnl_usd, sig_time, hit_time, candle_cache[tf_key],
-                    be_would_save=False,
+                    be_would_save=bool(outcome == "LOSS" and hit_55_zone),
+                    mode=row_mode,
                 )
 
             chart_rel = str(row.get("chart_path", ""))
@@ -858,6 +938,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     if _boom_cid and _boom_tok:
                         _b_tag = '⚡ [CRYPTO SQUEEZE/SWEEP CLOSED]' if row_mode == 'crypto_boom' else '💥 [MACRO BOOM CLOSED]'
                         send_feedback_telegram(_b_tag + '\n' + msg, chart_full, _boom_tok, _boom_cid)
+
+    if trailing_dirty:
+        _save_trailing_state(trailing_state)
 
     if new_closed_count > 0:
         df.to_csv(INDEX_CSV, index=False)

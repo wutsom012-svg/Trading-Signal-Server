@@ -15,6 +15,7 @@ for target in \
   cache/hybrid_state.json \
   cache/boom_state.json \
   cache/crypto_boom_state.json \
+  cache/trailing_state.json \
   cache/risk_guard_state.json \
   cache/seen_news_ids.json \
   cache/pending_live_signals.json \

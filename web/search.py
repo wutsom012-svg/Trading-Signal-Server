@@ -55,12 +55,16 @@ def compute_recency_score(published_at: Optional[datetime], reference_time: Opti
 
 
 def build_search_query(symbol: str, aspects: Optional[List[str]] = None, extra_terms: Optional[List[str]] = None) -> str:
-    base_symbol = symbol.replace("USDT", "").replace("USD", "")
-    base_symbol = re.sub(r"[^A-Za-z0-9]+", " ", base_symbol).strip().upper()
-
-    terms = [base_symbol or symbol]
-    terms.append("crypto")
-    terms.extend(aspects or ["crypto", "news", "regulation", "policy", "market"])
+    sym_u = str(symbol or "").upper().strip()
+    if sym_u in {"XAUUSD", "XAU", "GOLD", "GC=F"}:
+        terms = ["Gold", "XAUUSD", "Fed", "DXY", "yields"]
+        terms.extend(aspects or ["macro", "news", "price", "market"])
+    else:
+        base_symbol = sym_u.replace("USDT", "").replace("USD", "")
+        base_symbol = re.sub(r"[^A-Za-z0-9]+", " ", base_symbol).strip().upper()
+        terms = [base_symbol or sym_u]
+        terms.append("crypto")
+        terms.extend(aspects or ["crypto", "news", "regulation", "policy", "market"])
 
     if extra_terms:
         terms.extend(extra_terms)
