@@ -753,10 +753,22 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         trail_armed = bool(saved_tr.get("trail_armed", False))
         peak_p = float(saved_tr.get("peak_p", entry))
         last_bar_str = saved_tr.get("last_bar_time")
+        prev_eval_tf = str(saved_tr.get("eval_tf", "")).lower().strip()
+        sl_moved_at = str(saved_tr.get("sl_moved_at", "") or "")
 
         if last_bar_str:
             try:
-                future_bars = eval_df[eval_df["time"] > pd.to_datetime(last_bar_str)]
+                last_bar_dt = pd.to_datetime(last_bar_str)
+                if prev_eval_tf and prev_eval_tf != eval_tf:
+                    tf_freq = {"1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h"}.get(eval_tf)
+                    cutoff_dt = max(start_time, last_bar_dt.floor(tf_freq)) if tf_freq else last_bar_dt
+                    sl_moved_in_bucket = bool(sl_moved_at and pd.to_datetime(sl_moved_at) >= cutoff_dt)
+                    if sl_moved_in_bucket:
+                        future_bars = eval_df[eval_df["time"] > last_bar_dt]
+                    else:
+                        future_bars = eval_df[eval_df["time"] >= cutoff_dt]
+                else:
+                    future_bars = eval_df[eval_df["time"] > last_bar_dt]
             except Exception:
                 future_bars = eval_df[eval_df["time"] >= start_time]
         else:
@@ -771,6 +783,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
         for _, bar in closed_bars.iterrows():
             high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
+            _prev_active_sl = active_sl
             if side == "up":
                 if high_p >= tp_55_price:
                     hit_55_zone = True
@@ -827,6 +840,11 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 elif use_be and be_trigger_price is not None and not reached_be_zone and low_p <= be_trigger_price:
                     reached_be_zone = True
                     active_sl = be_sl_price
+                    if active_sl != _prev_active_sl:
+                        sl_moved_at = b_time
+
+            if active_sl != _prev_active_sl:
+                sl_moved_at = b_time
 
         # Check live forming bar for immediate SL/TP hit without advancing last_bar_time
         if outcome is None and forming_bar is not None:
@@ -864,6 +882,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         elif not closed_bars.empty:
             new_tr = {
                 "last_bar_time": str(closed_bars.iloc[-1]["time"]),
+                "eval_tf": eval_tf,
+                "sl_moved_at": sl_moved_at,
                 "trail_armed": trail_armed,
                 "peak_p": round(peak_p, 6),
                 "active_sl": round(active_sl, 6),

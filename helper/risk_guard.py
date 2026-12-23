@@ -440,6 +440,10 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     if not cb_ok:
         return False, cb_msg, regime
 
+    dl_ok, dl_msg = check_daily_loss_only()
+    if not dl_ok:
+        return False, dl_msg, regime
+
     cap_ok, cap_msg = check_portfolio_cap()
     if not cap_ok:
         return False, cap_msg, regime
@@ -487,6 +491,7 @@ def post_ai_veto(
     df: pd.DataFrame,
     snapshot: dict | None = None,
     payload: dict | None = None,
+    dry_run: bool = False,
 ) -> tuple[bool, list[str], dict]:
     """4-Layer Hard Veto in Python before chart plotting or Telegram dispatch."""
     regime = compute_market_regime(df)
@@ -574,9 +579,9 @@ def post_ai_veto(
             reasons.append(f"VETO3_TIGHT_SL ({sl_dist_pct:.2f}% < floor {min_sl_required:.2f}%)")
 
         # Veto 4: Economics (RR & Fee Coverage) + Auto-Snap TP
-        if 0 < rr < rules["rr_min"] and rr >= (rules["rr_min"] * 0.85) and sl_dist_pct >= min_sl_required:
+        if 0 < rr < rules["rr_min"] and rr >= (rules["rr_min"] * 0.85) and sl_dist_pct >= (min_sl_required - 1e-4):
             target_pct = sl_dist_pct * (rules["rr_min"] + 0.05)
-            tp = round(entry * (1.0 + target_pct / 100.0), 2) if side == "up" else round(entry * (1.0 - target_pct / 100.0), 2)
+            tp = _round_outward(entry * (1.0 + target_pct / 100.0), away_up=True) if side == "up" else _round_outward(entry * (1.0 - target_pct / 100.0), away_up=False)
             res["target_price"] = tp
             tp_dist_pct = abs(tp - entry) / entry * 100.0
             rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
@@ -616,13 +621,15 @@ def post_ai_veto(
     }
 
     if reasons:
-        log_telemetry(telemetry_obj)
+        if not dry_run:
+            log_telemetry(telemetry_obj)
         return False, reasons, telemetry_obj
 
-    # Save approved telemetry so chart_archiver.py can bind ref_id
-    try:
-        LAST_APPROVED_FILE.parent.mkdir(parents=True, exist_ok=True)
-        LAST_APPROVED_FILE.write_text(json.dumps(telemetry_obj, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    # Save approved telemetry so chart_archiver.py can bind ref_id (skip on dry_run)
+    if not dry_run:
+        try:
+            LAST_APPROVED_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LAST_APPROVED_FILE.write_text(json.dumps(telemetry_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
     return True, [], telemetry_obj

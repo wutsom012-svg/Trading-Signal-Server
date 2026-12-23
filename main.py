@@ -723,43 +723,42 @@ def resolve_pending_live_signals(symbol: str, df: Any) -> None:
 # Function: maybe_send_signal
 def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: str, market_info: Any = None) -> None:
     """Send a validated signal to Telegram when it meets the configured thresholds."""
-    # store signal for ML dataset (live mode) before deciding to send
-    try:
-        # include the full LLM input payload under `features` so saved ML examples
-        # contain all inputs used to generate the prediction
+    # store signal for ML dataset (live mode) before deciding to send (skip on dry_run)
+    if not args.dry_run:
         try:
-            features = json.loads(market_info) if isinstance(market_info, str) else market_info
-        except Exception:
-            features = None
-        record = append_record({
-            'mode': 'live',
-            'symbol': symbol,
-            'timestamp': result.get('signal_time') or datetime.now(timezone.utc).isoformat(),
-            'predicted_label': result.get('scenario'),
-            'confidence': result.get('confidence'),
-            'entry_price': result.get('entry_price'),
-            'target_price': result.get('target_price'),
-            'stop_loss': result.get('stop_loss'),
-            'expected_time': result.get('expected_time'),
-            'analysis': result.get('analysis'),
-            'model_name': result.get('model_name'),
-            'features': features,
-        })
-        pending = _load_pending_live_signals()
-        if not any(str(item.get("record_id")) == str(record.get("id")) for item in pending):
-            pending.append({
-                "record_id": record["id"],
-                "symbol": symbol,
-                "signal_time": record["timestamp"],
-                "predicted_label": record.get("predicted_label"),
-                "entry_price": record.get("entry_price"),
-                "target_price": record.get("target_price"),
-                "stop_loss": record.get("stop_loss"),
-                "expected_time": record.get("expected_time"),
+            try:
+                features = json.loads(market_info) if isinstance(market_info, str) else market_info
+            except Exception:
+                features = None
+            record = append_record({
+                'mode': 'live',
+                'symbol': symbol,
+                'timestamp': result.get('signal_time') or datetime.now(timezone.utc).isoformat(),
+                'predicted_label': result.get('scenario'),
+                'confidence': result.get('confidence'),
+                'entry_price': result.get('entry_price'),
+                'target_price': result.get('target_price'),
+                'stop_loss': result.get('stop_loss'),
+                'expected_time': result.get('expected_time'),
+                'analysis': result.get('analysis'),
+                'model_name': result.get('model_name'),
+                'features': features,
             })
-            _save_pending_live_signals(pending)
-    except Exception:
-        pass
+            pending = _load_pending_live_signals()
+            if not any(str(item.get("record_id")) == str(record.get("id")) for item in pending):
+                pending.append({
+                    "record_id": record["id"],
+                    "symbol": symbol,
+                    "signal_time": record["timestamp"],
+                    "predicted_label": record.get("predicted_label"),
+                    "entry_price": record.get("entry_price"),
+                    "target_price": record.get("target_price"),
+                    "stop_loss": record.get("stop_loss"),
+                    "expected_time": record.get("expected_time"),
+                })
+                _save_pending_live_signals(pending)
+        except Exception:
+            pass
 
     if result["confidence"] >= args.confidence_threshold and result["gain_ratio"] >= args.gain_ratio_threshold:
         result["Symbol"] = symbol
@@ -780,8 +779,11 @@ def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: 
                     max_notional = portfolio_usdt * leverage
                     notional_usdt = min(raw_notional, max_notional)
                     margin_usdt = notional_usdt / leverage
+                    actual_risk_usdt = notional_usdt * sl_dist
+                    actual_risk_pct = (actual_risk_usdt / portfolio_usdt) * 100.0
+                    cap_note = f" [แคป {leverage:g}x]" if raw_notional > max_notional else ""
                     message += (
-                        f"\n\n💼 <b>ขนาดไม้แนะนำ</b> (พอร์ต ${portfolio_usdt:,.0f} | เสี่ยง {risk_pct:g}% = ${risk_usdt:,.2f})\n"
+                        f"\n\n💼 <b>ขนาดไม้แนะนำ</b> (พอร์ต ${portfolio_usdt:,.0f} | เสี่ยงจริง {actual_risk_pct:.2f}% = ${actual_risk_usdt:,.2f}{cap_note})\n"
                         f"• เปิดออเดอร์ (Notional): <b>${notional_usdt:,.2f}</b>\n"
                         f"• ใช้ Margin ({leverage:g}x): <b>${margin_usdt:,.2f}</b>"
                     )
@@ -932,7 +934,7 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
                 try:
                     from helper.risk_guard import post_ai_veto
                     veto_ok, veto_reasons, _ = post_ai_veto(
-                        symbol, basic_interval, res, df, snapshot=snapshot, payload=payload
+                        symbol, basic_interval, res, df, snapshot=snapshot, payload=payload, dry_run=args.dry_run
                     )
                     if not veto_ok:
                         print(f"🛑 [POST-AI HARD VETO] ปัดตก {symbol} ({basic_interval}): {' | '.join(veto_reasons)}")
@@ -952,23 +954,24 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
                     print(res)
                     continue
 
-                try:
-                    os.makedirs("cache", exist_ok=True)
-                    with open("cache/last_signal_meta.json", "w", encoding="utf-8") as _mf:
-                        json.dump({
-                            "symbol": symbol,
-                            "interval": basic_interval,
-                            "scenario": res.get("scenario"),
-                            "entry_price": res.get("entry_price"),
-                            "target_price": res.get("target_price"),
-                            "stop_loss": res.get("stop_loss"),
-                            "confidence": res.get("confidence", 0.0),
-                            "rr": round(float(res.get("rr", 0.0) or 0.0), 2),
-                            "model_name": res.get("model_name") or (models[0] if models else MODEL_NAME),
-                            "signal_time": res.get("signal_time", ""),
-                        }, _mf, ensure_ascii=False, indent=2)
-                except Exception:
-                    pass
+                if not args.dry_run:
+                    try:
+                        os.makedirs("cache", exist_ok=True)
+                        with open("cache/last_signal_meta.json", "w", encoding="utf-8") as _mf:
+                            json.dump({
+                                "symbol": symbol,
+                                "interval": basic_interval,
+                                "scenario": res.get("scenario"),
+                                "entry_price": res.get("entry_price"),
+                                "target_price": res.get("target_price"),
+                                "stop_loss": res.get("stop_loss"),
+                                "confidence": res.get("confidence", 0.0),
+                                "rr": round(float(res.get("rr", 0.0) or 0.0), 2),
+                                "model_name": res.get("model_name") or (models[0] if models else MODEL_NAME),
+                                "signal_time": res.get("signal_time", ""),
+                            }, _mf, ensure_ascii=False, indent=2)
+                    except Exception:
+                        pass
                 plot_data(res["target_price"], res["stop_loss"], res["expected_time"], basic_interval, symbol)
                 print("✔ Chart image saved!")
                 maybe_send_signal(args, res, symbol, market_info=market_info)
