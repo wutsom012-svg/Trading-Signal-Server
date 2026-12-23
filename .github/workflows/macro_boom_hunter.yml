@@ -37,6 +37,9 @@ concurrency:
   group: macro-boom-vip-hunter
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   run-macro-and-crypto-boom:
     runs-on: ubuntu-latest
@@ -112,9 +115,9 @@ jobs:
               ;;
           esac
 
-      - name: Commit & Sync State (Safe Push + Optional GAS Webhook)
+      - name: Commit & Sync State (V16.0 Safe Push + GAS Webhook)
         env:
           GAS_SYNC_WEBHOOK_URL: ${{ secrets.GAS_SYNC_WEBHOOK_URL }}
           SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
         run: |
-          bash scripts/safe_git_push.sh "chore(boom): update V15.9 macro/squeeze & news_intel"
+          bash scripts/safe_git_push.sh "chore(boom): update V16.0 macro/squeeze & news_intel"

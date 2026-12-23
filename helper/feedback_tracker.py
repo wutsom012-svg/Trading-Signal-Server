@@ -703,7 +703,7 @@ def _maybe_send_daily_heartbeat(
     pend_list = ", ".join(f"{r.symbol}({r.mode})" for _, r in pending_df.head(3).iterrows()) if not pending_df.empty else "ไม่มี"
 
     msg = (
-        f"💓 DAILY HEARTBEAT (V15.9 | {now_dt.strftime('%Y-%m-%d %H:%M TH')})\n"
+        f"💓 DAILY HEARTBEAT (V16.0 | {now_dt.strftime('%Y-%m-%d %H:%M TH')})\n"
         f"🟢 ระบบบอททำงานปกติครบ 3 ขา (Gold Mode A | Gold Macro Boom | BTC Squeeze V3.2)\n"
         f"📌 ไม้ค้าง PENDING: {len(pending_df)} ไม้ [{pend_list}]\n"
         f"📅 ปิดวันนี้: {len(today_closed)} ไม้ (PnL วันนี้: {today_pnl:+.2f}$)\n"
@@ -1036,6 +1036,9 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
 
     if new_closed_count > 0:
         df.to_csv(INDEX_CSV, index=False)
+        print(f"💾 บันทึก charts/chart_index.csv เรียบร้อย ({new_closed_count} ไม้ปิดใหม่ | พอร์ต ${current_balance:.2f})")
+        _generate_ai_review_report(df, start_balance, current_balance)
+    elif not REPORT_FILE.exists() and closed_mask.any():
         _generate_ai_review_report(df, start_balance, current_balance)
 
     env = _load_env_vars()

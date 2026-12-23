@@ -7,10 +7,15 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-[ -d "charts" ] && git add charts/ || true
+# Force-add tracked & potentially gitignored state/report artifacts explicitly
+[ -d "charts" ] && git add -f charts/ || true
 [ -d "lessons" ] && git add -f lessons/ || true
 for target in \
   charts/chart_index.csv \
+  lessons/ai_review_report.txt \
+  lessons/wins.json \
+  lessons/losses.json \
+  lessons/trade_telemetry.jsonl \
   cache/scalp_state.json \
   cache/hybrid_state.json \
   cache/boom_state.json \
@@ -36,13 +41,16 @@ if git diff --cached --quiet; then
   exit 0
 fi
 
+echo "📦 ไฟล์ที่จะ Commit ขึ้น $BRANCH:"
+git diff --cached --name-status
+
 git commit -m "$COMMIT_MSG"
 
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4 5; do
   if git pull --rebase --autostash origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
-    echo "✅ Push กลับเข้า $BRANCH สำเร็จ (รอบที่ $attempt)"
+    echo "✅ Push กลับเข้า $BRANCH สำเร็จ (รอบที่ $attempt | commit $(git rev-parse --short HEAD))"
     if [ -n "${GAS_SYNC_WEBHOOK_URL:-}" ]; then
-      curl -fsSL --max-time 8 -X POST \
+      curl -fsSL --max-time 10 -X POST \
         -H "Content-Type: application/json" \
         -d "{\"secret\":\"${SYNC_SECRET:-}\",\"source\":\"github_actions\"}" \
         "$GAS_SYNC_WEBHOOK_URL" >/dev/null 2>&1 \
@@ -51,9 +59,10 @@ for attempt in 1 2 3; do
     fi
     exit 0
   fi
-  echo "⚠️ Push ชนกัน รอ 5 วินาทีแล้วลองใหม่ ($attempt/3)..."
-  sleep 5
+  echo "⚠️ Push/Rebase ชนกัน — ล้าง rebase ค้างแล้วรอสุ่มก่อนลองใหม่ ($attempt/5)..."
+  git rebase --abort 2>/dev/null || true
+  sleep $(( (RANDOM % 5) + 3 ))
 done
 
-echo "❌ Push ไม่สำเร็จหลังลองครบ 3 รอบ"
+echo "❌ Push ไม่สำเร็จหลังลองครบ 5 รอบ"
 exit 1

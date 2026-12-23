@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -90,8 +91,15 @@ def load_state() -> dict:
     return {"last_sent_ts": {}, "last_analyzed": {}}
 
 
+def _normalize_news_key(title: str) -> str:
+    """Strip ticking countdown tags like (+40m), (-5m), (+2h 15m) so calendar events dedup cleanly."""
+    import re as _re
+    t = _re.sub(r"\s*\([+-]?\d+\s*[mh](?:\s*\d+\s*[mh])?\)\s*$", "", str(title or "").strip(), flags=_re.IGNORECASE)
+    return _re.sub(r"\s+", " ", t).strip().lower()
+
+
 def save_news_intel(source_tag: str, items: list[str], max_items: int = 30) -> bool:
-    """Silently persist breaking headlines to cache/news_intel.json (writes only on genuinely new headlines)."""
+    """Silently persist breaking headlines to cache/news_intel.json (deduping countdown ticks)."""
     clean = [str(x).strip() for x in (items or []) if str(x).strip()]
     if not clean:
         return False
@@ -103,14 +111,16 @@ def save_news_intel(source_tag: str, items: list[str], max_items: int = 30) -> b
                 data = old
         except Exception:
             pass
-    existing_titles = {str(e.get("title", "")).strip() for e in data["items"] if isinstance(e, dict)}
+    existing_keys = {_normalize_news_key(e.get("title", "")) for e in data["items"] if isinstance(e, dict)}
     now_th = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M TH")
     added = 0
     for title in clean:
-        if title not in existing_titles:
-            data["items"].append({"time_th": now_th, "source": source_tag, "title": title})
-            existing_titles.add(title)
-            added += 1
+        key = _normalize_news_key(title)
+        if not key or key in existing_keys:
+            continue
+        data["items"].append({"time_th": now_th, "source": source_tag, "title": title})
+        existing_keys.add(key)
+        added += 1
     if added == 0:
         return False
     data["updated_th"] = now_th

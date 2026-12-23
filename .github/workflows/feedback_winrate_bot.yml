@@ -51,9 +51,9 @@ jobs:
         run: |
           python feedback_bot.py --mode once
           python launcher/check_winrate.py
-      - name: Commit & Sync State (Safe Push + Optional GAS Webhook)
+      - name: Commit & Sync State (V16.0 Safe Push + GAS Webhook)
         env:
           GAS_SYNC_WEBHOOK_URL: ${{ secrets.GAS_SYNC_WEBHOOK_URL }}
           SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
         run: |
-          bash scripts/safe_git_push.sh "chore(feedback): update V15.9 winrate, trailing & heartbeat"
+          bash scripts/safe_git_push.sh "chore(feedback): update V16.0 winrate, trailing & heartbeat"
