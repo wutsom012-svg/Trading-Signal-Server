@@ -14,6 +14,7 @@ HEADERS = [
     "ref_id", "record_id", "timestamp", "mode", "interval", "symbol",
     "scenario", "entry_price", "target_price", "stop_loss", "confidence",
     "rr", "model_name", "status", "pnl_pct", "closed_at", "chart_path",
+    "pnl_usd", "fee_usd", "balance_after",
 ]
 
 
@@ -193,9 +194,15 @@ def archive_chart(mode: str, symbol: str, interval: str, min_mtime: float = 0.0)
     _stamp_reference_banner(dest_file, ref_id, mode_clean, sym_clean, tf_clean, meta)
 
     INDEX_CSV.parent.mkdir(parents=True, exist_ok=True)
-    file_exists = INDEX_CSV.exists()
+    file_exists = INDEX_CSV.exists() and INDEX_CSV.stat().st_size > 0
+    if file_exists:
+        with INDEX_CSV.open("r", encoding="utf-8") as _rf:
+            _first = _rf.readline().strip()
+        fieldnames = [c.strip() for c in _first.split(",") if c.strip()] or HEADERS
+    else:
+        fieldnames = HEADERS
     with INDEX_CSV.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=HEADERS)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         if not file_exists:
             writer.writeheader()
         writer.writerow({

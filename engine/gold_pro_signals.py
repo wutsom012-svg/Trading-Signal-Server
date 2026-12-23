@@ -111,9 +111,15 @@ def analyze_gold_pro(df: pd.DataFrame, symbol: str = "XAUUSD", interval: str = "
             if float(closed["low"]) <= al - buf and float(closed["close"]) > al and float(closed["close"]) > float(closed["open"]):
                 result["pro_triggers"].append("JUDAS_SWEEP_BUY")
 
-    # 2. NY Opening Range Breakout (13:00 UTC / 20:00 TH)
-    ny_open_df = today_df[today_df["dt_utc"].dt.hour == 13]
-    if not ny_open_df.empty and 14 <= closed["dt_utc"].hour <= 18:
+    # 2. NY Opening Range Breakout (Auto EDT 13:00 UTC / EST 14:00 UTC via America/New_York)
+    try:
+        from zoneinfo import ZoneInfo
+        ny_offset_h = int((datetime.now(ZoneInfo("America/New_York")).utcoffset() or timedelta(hours=-5)).total_seconds() // 3600)
+        ny_open_utc_h = 9 - ny_offset_h  # 09:00 NY -> 13 UTC (EDT) or 14 UTC (EST)
+    except Exception:
+        ny_open_utc_h = 13
+    ny_open_df = today_df[today_df["dt_utc"].dt.hour == ny_open_utc_h]
+    if not ny_open_df.empty and (ny_open_utc_h + 1) <= closed["dt_utc"].hour <= (ny_open_utc_h + 5):
         ny_h = float(ny_open_df["high"].max())
         ny_l = float(ny_open_df["low"].min())
         result["ny_orb_high"] = round(ny_h, 2)

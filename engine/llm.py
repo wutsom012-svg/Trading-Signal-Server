@@ -150,7 +150,7 @@ def format_inference_prompt(
         symbol=symbol,
         time_frame=time_frame,
         info=info,
-        web_context=web_context or _os.getenv("TSS_ORACLE_CONTEXT") or "No external context available.",
+        web_context=(web_context if (web_context and str(web_context).strip() != "No external context available.") else None) or _os.getenv("TSS_ORACLE_CONTEXT") or "No external context available.",
     )
     instructions = str(skill_instructions or "").strip()
     if instructions:
@@ -613,7 +613,7 @@ def inference(
         info,
         symbol=symbol,
         time_frame=time_frame,
-        web_context=web_context or "No external context available.",
+        web_context=web_context or _os.getenv("TSS_ORACLE_CONTEXT") or "No external context available.",
         prompt_text=prompt_text,
         skill_instructions=skill_instructions,
     )

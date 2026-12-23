@@ -13,6 +13,8 @@ INDEX_CSV = BASE_DIR / "charts" / "chart_index.csv"
 LESSONS_FILE = BASE_DIR / "cache" / "trade_lessons.json"
 SCALP_STATE_FILE = BASE_DIR / "cache" / "scalp_state.json"
 HYBRID_STATE_FILE = BASE_DIR / "cache" / "hybrid_state.json"
+BOOM_STATE_FILE = BASE_DIR / "cache" / "boom_state.json"
+CRYPTO_BOOM_STATE_FILE = BASE_DIR / "cache" / "crypto_boom_state.json"
 TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
@@ -49,10 +51,21 @@ def _safe_load_json_list(path: Path) -> list:
         return []
 
 
-def _reset_symbol_cooldown(symbol: str):
-    """Fixed Smart Cooldown: clear last_sent_ts in both scalp_state.json & hybrid_state.json after a WIN."""
+def _reset_symbol_cooldown(symbol: str, mode: str = ""):
+    """Mode-aware Smart Cooldown reset after a WIN (does not cross-reset other modes)."""
     sym_upper = symbol.upper().strip()
-    for state_file in (SCALP_STATE_FILE, HYBRID_STATE_FILE):
+    m = str(mode or "").lower().strip()
+    if m == "macro_boom":
+        targets = (BOOM_STATE_FILE,)
+    elif m == "crypto_boom":
+        targets = (CRYPTO_BOOM_STATE_FILE,)
+    elif m == "hybrid":
+        targets = (HYBRID_STATE_FILE,)
+    elif m == "scalp":
+        targets = (SCALP_STATE_FILE,)
+    else:
+        targets = (SCALP_STATE_FILE, HYBRID_STATE_FILE)
+    for state_file in targets:
         if not state_file.exists():
             continue
         try:
@@ -256,9 +269,21 @@ def _get_eval_candles(symbol: str, tf: str) -> pd.DataFrame:
         GetterConfig.SYMBOL = symbol
         GetterConfig.INTERVAL = tf
         c_df = get_candles(interval=tf, limit=500)
+        if c_df is None or c_df.empty:
+            raise ValueError("empty candles")
         c_df["time"] = pd.to_datetime(c_df["time"])
         return c_df
     except Exception:
+        if tf == "1m":
+            try:
+                from crypto_data.getter import Config as GetterConfig, get_candles
+                GetterConfig.SYMBOL = symbol
+                GetterConfig.INTERVAL = "5m"
+                c_df = get_candles(interval="5m", limit=500)
+                c_df["time"] = pd.to_datetime(c_df["time"])
+                return c_df
+            except Exception:
+                pass
         fallback_df = _fetch_okx_df(symbol, "5m")
         if fallback_df is not None and not fallback_df.empty:
             return fallback_df
@@ -271,6 +296,8 @@ def _pick_precision_tf(symbol: str, tf: str, sig_time: pd.Timestamp) -> str:
     now_th = datetime.now(TH_TZ).replace(tzinfo=None)
     age_mins = max(0.0, (now_th - sig_time.to_pydatetime()).total_seconds() / 60.0)
     if sym in {"XAUUSD", "GOLD", "GC=F"}:
+        if age_mins <= 300:
+            return "1m"
         if tf.lower() == "15m":
             return "5m" if age_mins <= 7200 else "15m"
         return "15m" if (tf.lower() in {"1h", "4h"} and age_mins <= 36000) else tf
@@ -328,7 +355,8 @@ def _record_trade_case(
                 rsi_zone = "oversold"
 
         tf_key = tf.lower()
-        tight_sl_limit = {"5m": 0.35, "15m": 0.70, "1h": 0.85}.get(tf_key, 0.50)
+        is_gold_case = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F"}
+        tight_sl_limit = ({"5m": 0.18, "15m": 0.22, "1h": 0.50} if is_gold_case else {"5m": 0.35, "15m": 0.70, "1h": 0.85}).get(tf_key, 0.50)
         rapid_stop_mins = {"5m": 5, "15m": 15, "1h": 30}.get(tf_key, 15)
 
         notes = []
@@ -773,14 +801,14 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 _om_map = json.loads(_om_path.read_text(encoding='utf-8'))
                 _om_e = _om_map.get(sym, {}) if isinstance(_om_map, dict) else {}
                 _oracle_shocks = list(_om_e.get('shocks', [])) + list(_om_e.get('gold_triggers', []))
-            record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'TF:{tf} {pnl_pct:+.2f}%')
+            record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'{row_mode or "std"} TF:{tf} BE:{int(be_ratio*100)}% {pnl_pct:+.2f}%')
         except Exception:
             pass
             new_closed_count += 1
 
             # Fixed Smart Cooldown: unlock immediately on WIN in both scalp & hybrid states
             if outcome == "WIN":
-                _reset_symbol_cooldown(sym)
+                _reset_symbol_cooldown(sym, mode=row_mode)
 
             tf_key = (sym, tf)
             if tf_key not in candle_cache:

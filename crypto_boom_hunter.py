@@ -175,7 +175,7 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
         body_pct = ((c_c - c_o) / max(c_o, 1e-9)) * 100.0
         close_pos = (c_c - c_l) / bar_rng
 
-        if vol_x >= 2.8 and body_pct >= 0.45 and close_pos >= 0.65 and c_c > c_ema20:
+        if vol_x >= 2.8 and body_pct >= 0.45 and close_pos >= 0.65 and c_c > c_ema20 and fr < 0.00030:
             reasons = [f"Vol ระเบิด {vol_x}x (แท่งเขียว +{body_pct:.2f}% ทะลุ EMA20)"]
             if fr <= 0.00005:
                 reasons.append(f"Funding ต่ำ/ติดลบ ({fr*100:+.4f}%) -> Short โดนบีบ")
@@ -194,7 +194,7 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
                 "meta": meta,
             }
 
-        if vol_x >= 2.8 and body_pct <= -0.45 and close_pos <= 0.35 and c_c < c_ema20:
+        if vol_x >= 2.8 and body_pct <= -0.45 and close_pos <= 0.35 and c_c < c_ema20 and fr > -0.00025:
             reasons = [f"Vol ระเบิดขาลง {vol_x}x (แท่งแดง {body_pct:.2f}% หลุด EMA20)"]
             if fr >= 0.00008:
                 reasons.append(f"Funding สูง ({fr*100:+.4f}%) -> Long โดนเท")
@@ -238,7 +238,7 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
     # FORMULA 1: LIQUIDITY_SWEEP (ช้อนไส้กวาดสภาพคล่อง RR 1:8)
     # ==========================================================
     if strategy in ("BOTH", "LIQUIDITY_SWEEP"):
-        # Bullish Sweep: แทงหลุด Low รอบ 20 แท่งแล้วดึงไส้กลับขึ้นมายืนเหนือ Low
+        # Bullish Sweep: แทงหลุด Low รอบ 20 แท่งแล้วดึงไส้กลับขึ้นมายืนเหนือ Low (วาง SL พ้นปลายไส้จริง ไม่วางลอยกลางไส้)
         if (
             c_l < prev20_low
             and c_c > prev20_low
@@ -247,24 +247,26 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
         ):
             entry_p = round(float(live["close"]), 2)
             raw_sl = c_l * (1.0 - 0.0008)
-            sl_dist = min(max(entry_p - raw_sl, entry_p * 0.0035), entry_p * 0.0075)
-            reasons = [
-                f"Liquidity Sweep กวาด Low 20 แท่ง ({prev20_low}) แล้วดึงไส้กลับ (ไส้ล่าง {lower_wick/c_c*100:.2f}%)",
-                f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
-            ]
-            return {
-                "matched": True,
-                "formula": "LIQUIDITY_SWEEP",
-                "trigger": "SWEEP_RECLAIM_UP",
-                "side": "UP",
-                "entry": entry_p,
-                "sl_dist": sl_dist,
-                "cap_rr": 8.0,
-                "reasons": reasons,
-                "meta": meta,
-            }
+            raw_dist = entry_p - raw_sl
+            if raw_dist <= entry_p * 0.0120:
+                sl_dist = max(raw_dist, entry_p * 0.0035)
+                reasons = [
+                    f"Liquidity Sweep กวาด Low 20 แท่ง ({prev20_low}) แล้วดึงไส้กลับ (ไส้ล่าง {lower_wick/c_c*100:.2f}%)",
+                    f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
+                ]
+                return {
+                    "matched": True,
+                    "formula": "LIQUIDITY_SWEEP",
+                    "trigger": "SWEEP_RECLAIM_UP",
+                    "side": "UP",
+                    "entry": entry_p,
+                    "sl_dist": sl_dist,
+                    "cap_rr": 8.0,
+                    "reasons": reasons,
+                    "meta": meta,
+                }
 
-        # Bearish Sweep: แทงทะลุ High รอบ 20 แท่งแล้วตบไส้กลับลงมาใต้ High
+        # Bearish Sweep: แทงทะลุ High รอบ 20 แท่งแล้วตบไส้กลับลงมาใต้ High (วาง SL พ้นปลายไส้จริง ไม่วางลอยกลางไส้)
         if (
             c_h > prev20_high
             and c_c < prev20_high
@@ -273,22 +275,24 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
         ):
             entry_p = round(float(live["close"]), 2)
             raw_sl = c_h * (1.0 + 0.0008)
-            sl_dist = min(max(raw_sl - entry_p, entry_p * 0.0035), entry_p * 0.0075)
-            reasons = [
-                f"Liquidity Sweep กวาด High 20 แท่ง ({prev20_high}) แล้วตบไส้กลับ (ไส้บน {upper_wick/c_c*100:.2f}%)",
-                f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
-            ]
-            return {
-                "matched": True,
-                "formula": "LIQUIDITY_SWEEP",
-                "trigger": "SWEEP_REJECT_DOWN",
-                "side": "DOWN",
-                "entry": entry_p,
-                "sl_dist": sl_dist,
-                "cap_rr": 8.0,
-                "reasons": reasons,
-                "meta": meta,
-            }
+            raw_dist = raw_sl - entry_p
+            if raw_dist <= entry_p * 0.0120:
+                sl_dist = max(raw_dist, entry_p * 0.0035)
+                reasons = [
+                    f"Liquidity Sweep กวาด High 20 แท่ง ({prev20_high}) แล้วตบไส้กลับ (ไส้บน {upper_wick/c_c*100:.2f}%)",
+                    f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
+                ]
+                return {
+                    "matched": True,
+                    "formula": "LIQUIDITY_SWEEP",
+                    "trigger": "SWEEP_REJECT_DOWN",
+                    "side": "DOWN",
+                    "entry": entry_p,
+                    "sl_dist": sl_dist,
+                    "cap_rr": 8.0,
+                    "reasons": reasons,
+                    "meta": meta,
+                }
 
     return {"matched": False, "meta": meta}
 
@@ -408,7 +412,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
         print(
             f"🔎 [{symbol} {interval}] ราคา: {meta.get('price')} | Vol: {meta.get('vol_x')}x (Live:{meta.get('live_vol_x')}x) | "
             f"RSI: {meta.get('rsi')} | Funding({futures.get('source')}): {futures.get('funding_pct', 0):+.4f}% | "
-            f"OI_1h: {futures.get('oi_chg_1h_pct')}% | Signal: {setup.get('trigger', 'NONE')}",
+            f"OI_1h: {(str(futures.get('oi_chg_1h_pct')) + '%') if futures.get('oi_chg_1h_pct') is not None else 'N/A'} | Signal: {setup.get('trigger', 'NONE')}",
             flush=True,
         )
 
@@ -498,7 +502,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
             f"🔖 รหัส: {ref_id}\n"
             f"🪙 คู่เทรด: {symbol} ({interval}) | {dir_icon}\n"
             f"🧪 สูตร: {formula_th}\n"
-            f"📊 ข้อมูล Futures ({futures.get('source')}): Funding {futures.get('funding_pct', 0):+.4f}% | OI 1h: {futures.get('oi_chg_1h_pct')}% | L/S: {futures.get('ls_ratio')}\n"
+            f"📊 ข้อมูล Futures ({futures.get('source')}): Funding {futures.get('funding_pct', 0):+.4f}% | OI 1h: {(str(futures.get('oi_chg_1h_pct')) + '%') if futures.get('oi_chg_1h_pct') is not None else 'N/A'} | L/S: {futures.get('ls_ratio') if futures.get('ls_ratio') is not None else 'N/A'}\n"
             f"🔥 ตัวจุดชนวน: {catalyst_th}\n"
             f"🎯 แผน Trailing Stop (รันคำใหญ่):\n"
             f"  • Entry: {entry}\n"

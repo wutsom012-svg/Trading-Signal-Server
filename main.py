@@ -776,7 +776,9 @@ def maybe_send_signal(args: argparse.Namespace, result: Dict[str, Any], symbol: 
                 sl_dist = abs(entry_p - sl_p) / entry_p
                 if sl_dist > 0:
                     risk_usdt = portfolio_usdt * (risk_pct / 100.0)
-                    notional_usdt = risk_usdt / sl_dist
+                    raw_notional = risk_usdt / sl_dist
+                    max_notional = portfolio_usdt * leverage
+                    notional_usdt = min(raw_notional, max_notional)
                     margin_usdt = notional_usdt / leverage
                     message += (
                         f"\n\n💼 <b>ขนาดไม้แนะนำ</b> (พอร์ต ${portfolio_usdt:,.0f} | เสี่ยง {risk_pct:g}% = ${risk_usdt:,.2f})\n"
@@ -937,6 +939,13 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
                         continue
                 except Exception as veto_exc:
                     print(f"⚠️ RiskGuard check warning: {veto_exc}")
+
+                # Ratio recalc after post_ai_veto (Auto-Calibrate / Auto-Snap)
+                try:
+                    res |= calculate_ratios(res)
+                except ValueError as _re_exc:
+                    print(f"⚠️ Ratio recalc failed after veto: {_re_exc}")
+                    continue
 
                 if float(res.get("confidence", 0) or 0) < args.confidence_threshold or float(res.get("gain_ratio", 0) or 0) < args.gain_ratio_threshold:
                     print("📊 Signal below thresholds:")

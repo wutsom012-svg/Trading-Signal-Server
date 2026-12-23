@@ -41,7 +41,7 @@ def record_trade_outcome(
     elif st == "WIN":
         lesson = f"WIN_PATTERN: {symbol} {side.upper()} ชนะ ({pnl_usd:+.2f}$) ภายใต้ปัจจัย {macro_shocks or ['NORMAL']}"
     else:
-        lesson = f"BE_SAVED: {symbol} {side.upper()} รอดด้วยบังทุน 55% ({pnl_usd:+.2f}$)"
+        lesson = f"BE_SAVED: {symbol} {side.upper()} รอดด้วยบังทุน/Trailing Stop ({pnl_usd:+.2f}$) [{note or 'BE'}]"
 
     append_cause_effect_record({
         "type": "TRADE_OUTCOME",

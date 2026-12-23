@@ -61,7 +61,7 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
     sl_atr_mult = 1.2
     tp_atr_mult = 0.0
     if gold and tf == "15m":
-        adx_min = _env_float("VETO_ADX_MIN_GOLD_15M", 18.0)
+        adx_min = _env_float("VETO_ADX_MIN_GOLD_15M", 12.0)
         sl_min_pct = _env_float("VETO_SL_MIN_GOLD_15M", 0.25)
         rr_min = _env_float("VETO_RR_MIN_GOLD_15M", 0.95)
         sl_atr_mult = _env_float("VETO_SL_ATR_GOLD_15M", 2.0)
@@ -90,6 +90,10 @@ def get_asset_rules(symbol: str, interval: str) -> dict:
         part = part.strip()
         if part.isdigit():
             blocked_hours.add(int(part))
+
+    if gold and tf == "15m":
+        # ทองโหมด A ใช้ Rollover Guard (04:00-06:00 TH) ใน gold_pro_signals แทนชั่วโมงต้องห้ามคริปโต (15:00 TH คือ London Killzone)
+        blocked_hours = set()
 
     return {
         "adx_min": adx_min,
@@ -230,8 +234,8 @@ def _save_guard_state(state: dict):
 
 
 
-def check_open_position(symbol: str) -> tuple[bool, str]:
-    """Max 1 PENDING order per symbol to stop order stacking."""
+def check_open_position(symbol: str, exclude_modes: tuple[str, ...] = ("macro_boom", "crypto_boom")) -> tuple[bool, str]:
+    """Max 1 PENDING order per symbol for standard modes (isolated from VIP macro_boom/crypto_boom legs)."""
     if not INDEX_CSV.exists():
         return True, "OK"
     try:
@@ -240,10 +244,14 @@ def check_open_position(symbol: str) -> tuple[bool, str]:
             return True, "OK"
         sym_u = str(symbol or "").upper().strip()
         max_open = _env_int("MAX_OPEN_PER_SYMBOL", 1)
-        pending_df = df[
+        mask = (
             (df["symbol"].astype(str).str.upper().str.strip() == sym_u)
             & (df["status"].astype(str).str.upper().str.strip() == "PENDING")
-        ]
+        )
+        if "mode" in df.columns and exclude_modes:
+            ex = {m.lower() for m in exclude_modes}
+            mask = mask & (~df["mode"].astype(str).str.lower().str.strip().isin(ex))
+        pending_df = df[mask]
         if len(pending_df) >= max_open:
             last_ref = str(pending_df.iloc[-1].get("ref_id", "-"))
             return False, f"VETO_OPEN_POSITION_EXISTS (มีไม้ {sym_u} ค้างอยู่แล้ว {len(pending_df)} ไม้ | {last_ref})"
@@ -307,7 +315,8 @@ def check_circuit_breaker(symbol: str = "") -> tuple[bool, str]:
         df = pd.read_csv(INDEX_CSV)
         if df.empty or "status" not in df.columns:
             return True, "OK"
-        closed = df[df["status"].astype(str).str.upper().isin(["WIN", "LOSS"])].copy()
+        std_mask = ~df["mode"].astype(str).str.lower().str.strip().isin(["macro_boom", "crypto_boom"]) if "mode" in df.columns else True
+        closed = df[std_mask & df["status"].astype(str).str.upper().isin(["WIN", "LOSS"])].copy()
         if closed.empty:
             return True, "OK"
 
@@ -449,40 +458,44 @@ def post_ai_veto(
         tp_dist_pct = abs(tp - entry) / entry * 100.0
         rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
 
-        # Veto 1: Strict Numerical EMA Trend Lock + ADX Regime
-        if regime["adx"] < rules["adx_min"]:
-            reasons.append(f"VETO1_LOW_ADX ({regime['adx']} < {rules['adx_min']})")
-        if rules.get("is_gold_mode_a"):
-            eff_dir = regime.get("ema_20_50_dir", "FLAT")
-            if eff_dir == "UP" and side == "down":
-                reasons.append("VETO1_COUNTER_EMA20_50_UP (ห้ามชอร์ตสวนขาขึ้น)")
-            elif eff_dir == "DOWN" and side == "up":
-                reasons.append("VETO1_COUNTER_EMA20_50_DOWN (ห้ามบายสวนขาลง)")
-            elif eff_dir == "FLAT":
-                reasons.append("VETO1_EMA_FLAT")
-        else:
-            if regime["trend_state"] == "STRONG_UP" and side == "down":
-                reasons.append("VETO1_COUNTER_EMA_UPTREND (ห้ามชอร์ตสวนขาขึ้น)")
-            elif regime["trend_state"] == "STRONG_DOWN" and side == "up":
-                reasons.append("VETO1_COUNTER_EMA_DOWNTREND (ห้ามบายสวนขาลง)")
-            elif regime["trend_state"] == "SIDEWAYS":
-                reasons.append("VETO1_EMA_SIDEWAYS")
+        is_news_event = str(_load_env().get("TSS_NEWS_EVENT_MODE", "0")).strip() == "1"
 
-        htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
-        if side == "up" and htf_dir == "DOWN":
-            reasons.append(f"VETO1_HTF_CONFLICT (UP สวน {htf_tf} DOWN)")
-        elif side == "down" and htf_dir == "UP":
-            reasons.append(f"VETO1_HTF_CONFLICT (DOWN สวน {htf_tf} UP)")
+        # Veto 1: Strict Numerical EMA Trend Lock + ADX Regime (ข้ามเฉพาะโหมดข่าวช็อกโลก)
+        if not is_news_event:
+            if regime["adx"] < rules["adx_min"]:
+                reasons.append(f"VETO1_LOW_ADX ({regime['adx']} < {rules['adx_min']})")
+            if rules.get("is_gold_mode_a"):
+                eff_dir = regime.get("ema_20_50_dir", "FLAT")
+                if eff_dir == "UP" and side == "down":
+                    reasons.append("VETO1_COUNTER_EMA20_50_UP (ห้ามชอร์ตสวนขาขึ้น)")
+                elif eff_dir == "DOWN" and side == "up":
+                    reasons.append("VETO1_COUNTER_EMA20_50_DOWN (ห้ามบายสวนขาลง)")
+                elif eff_dir == "FLAT":
+                    reasons.append("VETO1_EMA_FLAT")
+            else:
+                if regime["trend_state"] == "STRONG_UP" and side == "down":
+                    reasons.append("VETO1_COUNTER_EMA_UPTREND (ห้ามชอร์ตสวนขาขึ้น)")
+                elif regime["trend_state"] == "STRONG_DOWN" and side == "up":
+                    reasons.append("VETO1_COUNTER_EMA_DOWNTREND (ห้ามบายสวนขาลง)")
+                elif regime["trend_state"] == "SIDEWAYS":
+                    reasons.append("VETO1_EMA_SIDEWAYS")
 
-        # Veto 2: RSI Exhaustion & Bollinger Boundary
-        if side == "up" and regime["rsi"] >= rules["rsi_high"]:
-            reasons.append(f"VETO2_RSI_OVERBOUGHT ({regime['rsi']} >= {rules['rsi_high']})")
-        if side == "down" and regime["rsi"] <= rules["rsi_low"]:
-            reasons.append(f"VETO2_RSI_OVERSOLD ({regime['rsi']} <= {rules['rsi_low']})")
-        if side == "up" and entry >= regime["bb_upper"] * 1.001:
-            reasons.append("VETO2_STRETCHED_ABOVE_BB_UPPER")
-        if side == "down" and entry <= regime["bb_lower"] * 0.999:
-            reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
+            htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
+            if side == "up" and htf_dir == "DOWN":
+                reasons.append(f"VETO1_HTF_CONFLICT (UP สวน {htf_tf} DOWN)")
+            elif side == "down" and htf_dir == "UP":
+                reasons.append(f"VETO1_HTF_CONFLICT (DOWN สวน {htf_tf} UP)")
+
+        # Veto 2: RSI Exhaustion & Bollinger Boundary (ข้ามสำหรับ Gold Mode A 15m และโหมดข่าวช็อกโลก)
+        if not is_news_event and not rules.get("is_gold_mode_a"):
+            if side == "up" and regime["rsi"] >= rules["rsi_high"]:
+                reasons.append(f"VETO2_RSI_OVERBOUGHT ({regime['rsi']} >= {rules['rsi_high']})")
+            if side == "down" and regime["rsi"] <= rules["rsi_low"]:
+                reasons.append(f"VETO2_RSI_OVERSOLD ({regime['rsi']} <= {rules['rsi_low']})")
+            if side == "up" and entry >= regime["bb_upper"] * 1.001:
+                reasons.append("VETO2_STRETCHED_ABOVE_BB_UPPER")
+            if side == "down" and entry <= regime["bb_lower"] * 0.999:
+                reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
 
         # [V14.4 MODE A AUTO-CALIBRATE] ทอง 15m ล็อกระยะ SL = 2.0 ATR & TP = 2.0 ATR (RR 1.00) ตรงสูตรแชมป์
         if rules.get("is_gold_mode_a") and not reasons:

@@ -15,8 +15,10 @@ BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
 CACHE_FILE = BASE_DIR / "cache" / "seen_news_ids.json"
 HIGH_WORDS = [
-    "fed", "fomc", "cpi", "nfp", "powell", "rate cut", "rate hike", "etf",
-    "sec", "hack", "exploit", "bankrupt", "tariff", "war", "recession", "liquidation",
+    "fed", "fomc", "cpi", "nfp", "ppi", "gdp", "powell", "rate cut", "rate hike",
+    "etf", "sec", "hack", "exploit", "bankrupt", "tariff", "war", "sanction",
+    "recession", "inflation", "liquidation", "short squeeze", "squeeze",
+    "quantum", "anthropic", "openai", "nvidia", "gold", "xau", "oil", "opec", "trump",
 ]
 
 
@@ -48,16 +50,16 @@ def resolve_provider_and_model(preferred_provider: str, preferred_model: str | N
     if preferred_provider == "openrouter" and or_keys:
         return "openrouter", or_keys[0], (preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")), "โหมดบังคับ OpenRouter"
     if preferred_provider == "google" and gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         return "google", gg_keys[0], model, "โหมดบังคับ Google AI Studio"
     if gg_keys:
-        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-2.5-flash")
+        model = preferred_model or env_vars.get("GOOGLE_MODEL", "gemini-4-helium")
         if "/" in model and not model.startswith("models/"):
-            model = "gemini-2.5-flash"
+            model = "gemini-4-helium"
         return "auto", gg_keys[0], model, f"Auto Rotation (Gemini:{len(gg_keys)} / OR:{len(or_keys)})"
     if or_keys:
         return "auto", or_keys[0], (preferred_model or env_vars.get("OPENROUTER_MODEL_FAST", "openrouter/free")), f"Auto Rotation (OR:{len(or_keys)})"
-    return "auto", "", "gemini-2.5-flash", "ไม่พบคีย์ใน .env"
+    return "auto", "", "gemini-4-helium", "ไม่พบคีย์ใน .env"
 
 
 def _fetch_news_items(symbol: str, max_results: int = 5) -> list[dict]:
@@ -119,7 +121,7 @@ def save_seen(seen_set: set):
 
 def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str):
     t_start = time.time()
-    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider}
+    env = {**load_env_file(), "TSS_RUN_ONCE": "1", "TSS_FORCE_PROVIDER": active_provider, "TSS_NEWS_EVENT_MODE": "1"}
     cmd = [
         sys.executable, "main.py",
         "-s", symbol,
