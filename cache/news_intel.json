@@ -1,5 +1,5 @@
 {
-  "updated_th": "2026-12-23 20:04 TH",
+  "updated_th": "2026-12-23 20:19 TH",
   "items": [
     {
       "time_th": "2026-12-23 19:04 TH",
@@ -65,6 +65,16 @@
       "time_th": "2026-12-23 20:04 TH",
       "source": "gold_macro",
       "title": "Final GDP q/q (+25m)"
+    },
+    {
+      "time_th": "2026-12-23 20:19 TH",
+      "source": "gold_macro",
+      "title": "Core PCE Price Index m/m (+10m)"
+    },
+    {
+      "time_th": "2026-12-23 20:19 TH",
+      "source": "gold_macro",
+      "title": "Final GDP q/q (+10m)"
     }
   ]
 }
