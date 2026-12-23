@@ -1,5 +1,5 @@
 {
-  "updated_th": "2026-12-23 19:34 TH",
+  "updated_th": "2026-12-23 19:49 TH",
   "items": [
     {
       "time_th": "2026-12-23 19:04 TH",
@@ -45,6 +45,16 @@
       "time_th": "2026-12-23 19:34 TH",
       "source": "gold_macro",
       "title": "Gold Price Today Australia: XAU/USD Battles US$3,600 as Two Major Risks Threaten Further Losses - Mitrade"
+    },
+    {
+      "time_th": "2026-12-23 19:49 TH",
+      "source": "gold_macro",
+      "title": "Core PCE Price Index m/m (+40m)"
+    },
+    {
+      "time_th": "2026-12-23 19:49 TH",
+      "source": "gold_macro",
+      "title": "Final GDP q/q (+40m)"
     }
   ]
 }
