@@ -964,17 +964,17 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             df.at[idx, "pnl_usd"] = round(net_pnl_usd, 2)
             df.at[idx, "fee_usd"] = round(fee_usd, 2)
             df.at[idx, "balance_after"] = round(current_balance, 2)
-        try:
-            from engine.cause_effect_memory import record_trade_outcome
-            _oracle_shocks = []
-            _om_path = BASE_DIR / 'cache' / 'last_oracle_meta.json'
-            if _om_path.exists():
-                _om_map = json.loads(_om_path.read_text(encoding='utf-8'))
-                _om_e = (_om_map.get(f'{row_mode}:{sym}') or _om_map.get(sym, {})) if isinstance(_om_map, dict) else {}
-                _oracle_shocks = list(_om_e.get('shocks', [])) + list(_om_e.get('gold_triggers', []))
-            record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'{row_mode or "std"} TF:{tf} {"Fixed3R" if is_crypto_boom else f"BE:{int(be_ratio*100)}%"} {pnl_pct:+.2f}%')
-        except Exception:
-            pass
+            try:
+                from engine.cause_effect_memory import record_trade_outcome
+                _oracle_shocks = []
+                _om_path = BASE_DIR / 'cache' / 'last_oracle_meta.json'
+                if _om_path.exists():
+                    _om_map = json.loads(_om_path.read_text(encoding='utf-8'))
+                    _om_e = (_om_map.get(f'{row_mode}:{sym}') or _om_map.get(sym, {})) if isinstance(_om_map, dict) else {}
+                    _oracle_shocks = list(_om_e.get('shocks', [])) + list(_om_e.get('gold_triggers', []))
+                record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'{row_mode or "std"} TF:{tf} {"Fixed3R" if is_crypto_boom else f"BE:{int(be_ratio*100)}%"} {pnl_pct:+.2f}%')
+            except Exception:
+                pass
             new_closed_count += 1
 
             # Fixed Smart Cooldown: unlock immediately on WIN in both scalp & hybrid states

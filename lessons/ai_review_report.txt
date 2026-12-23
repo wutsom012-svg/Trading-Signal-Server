@@ -1,0 +1,35 @@
+============================================================
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-23 22:52:19 TH)
+============================================================
+Total Closed Trades : 1 (WIN: 0 | LOSS: 1 | BE: 0 | TO: 0 | Win Rate: 0.0%)
+Paper Portfolio     : $100.00 -> $97.86 (-2.14$ / -2.14%)
+Total Fees Paid     : -$0.14
+QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 2.14% | Half-Kelly 0.0%
+Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
+
+--- PERFORMANCE BY SYMBOL & TIMEFRAME ---
+  BTCUSDT  (15m): 0W / 1L (WR: 0.0%) | Net: -2.14$ | Fee: -$0.14
+
+--- PERFORMANCE BY SIDE ---
+  UP  : 0W / 1L (WR: 0.0%) | Net PnL: -2.14$
+  DOWN: 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
+
+--- PERFORMANCE BY MODE (แยกขาหลัก vs VIP Boom) ---
+  scalp       : 0W / 1L / 0BE / 0TO (WR: 0.0%) | Net PnL: -2.14$
+
+--- DUCKDB HOURLY LEAKAGE (TH TIME) ---
+  (No recurring bleeding hours detected yet)
+
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
+  (No WIN cases recorded yet)
+
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 1) ---
+  - [1x] setup failed structure and hit SL
+  Recent 10 LOSS Cases:
+    • REF-SCALP-15M-20261223_074803 | BTCUSDT 15m UP | -1.40% (-2.14$) | SL:1.4% | 76m | setup failed structure and hit SL
+
+============================================================
+PROMPT FOR GEMINI:
+ช่วยวิเคราะห์รายงาน V2 ด้านบน (QuantStats, DuckDB ชั่วโมงเลือดไหล, Shadow Veto Audit, และ Breakeven Audit)
+แล้วเสนอวิธีปรับปรุง helper/risk_guard.py, instructions.txt และค่าใน .yml ให้ Profit Factor > 1.5 และ MaxDD ต่ำลง
+============================================================
