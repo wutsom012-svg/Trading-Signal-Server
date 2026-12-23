@@ -28,5 +28,19 @@
       "UAE investor exits 49% WLFI stake ahead of US probes: Report",
       "Ethereum devs back PQ Orbit for post-quantum consensus upgrade"
     ]
+  },
+  "hybrid:XAUUSD": {
+    "timestamp_th": "2026-12-23 23:46:49 TH",
+    "shocks": [],
+    "session": "NY_AFTERNOON",
+    "gold_triggers": [],
+    "usd_red_news": []
+  },
+  "XAUUSD": {
+    "timestamp_th": "2026-12-23 23:46:49 TH",
+    "shocks": [],
+    "session": "NY_AFTERNOON",
+    "gold_triggers": [],
+    "usd_red_news": []
   }
 }

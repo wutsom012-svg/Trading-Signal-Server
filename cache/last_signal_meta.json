@@ -1,0 +1,12 @@
+{
+  "symbol": "XAUUSD",
+  "interval": "15m",
+  "scenario": "down",
+  "entry_price": 3603.5,
+  "target_price": 3586.34,
+  "stop_loss": 3620.66,
+  "confidence": 0.72,
+  "rr": 1.0,
+  "model_name": "gemini-2.5-flash",
+  "signal_time": "2026-12-23 23:30:00"
+}
