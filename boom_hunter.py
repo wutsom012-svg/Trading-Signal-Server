@@ -124,30 +124,32 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
     bull_reasons, bear_reasons = [], []
 
     dxy_4h = float(dxy.get("chg_4h", 0.0) or 0.0)
-    if dxy_4h <= -0.30:
-        bull_score += 1.5
-        bull_reasons.append(f"DXY ร่วงแรง ({dxy_4h:+.2f}% 4h)")
-    elif dxy_4h >= 0.30:
-        bear_score += 1.5
-        bear_reasons.append(f"DXY พุ่งแรง ({dxy_4h:+.2f}% 4h)")
+    if not dxy.get("is_stale"):
+        if dxy_4h <= -0.30:
+            bull_score += 1.5
+            bull_reasons.append(f"DXY ร่วงแรง ({dxy_4h:+.2f}% 4h)")
+        elif dxy_4h >= 0.30:
+            bear_score += 1.5
+            bear_reasons.append(f"DXY พุ่งแรง ({dxy_4h:+.2f}% 4h)")
 
     y_4h = float(us10y.get("chg_4h", 0.0) or 0.0)
-    if y_4h <= -1.00:
-        bull_score += 1.5
-        bull_reasons.append(f"US10Y ร่วง ({y_4h:+.2f}% 4h)")
-    elif y_4h >= 1.20:
-        bear_score += 1.5
-        bear_reasons.append(f"US10Y พุ่ง ({y_4h:+.2f}% 4h)")
+    if not us10y.get("is_stale"):
+        if y_4h <= -1.00:
+            bull_score += 1.5
+            bull_reasons.append(f"US10Y ร่วง ({y_4h:+.2f}% 4h)")
+        elif y_4h >= 1.20:
+            bear_score += 1.5
+            bear_reasons.append(f"US10Y พุ่ง ({y_4h:+.2f}% 4h)")
 
     oil_4h = float(oil.get("chg_4h", 0.0) or 0.0)
     oil_24h = float(oil.get("chg_24h", 0.0) or 0.0)
-    if oil_4h >= 1.50 or oil_24h >= 3.00:
+    if not oil.get("is_stale") and (oil_4h >= 1.50 or oil_24h >= 3.00):
         bull_score += 1.0
         bull_reasons.append(f"น้ำมันพุ่ง ({oil_4h:+.2f}% 4h / {oil_24h:+.2f}% 24h)")
 
     vix_p = float(vix.get("price", 0.0) or 0.0)
     vix_4h = float(vix.get("chg_4h", 0.0) or 0.0)
-    if vix_p >= 20.0 or vix_4h >= 5.0:
+    if not vix.get("is_stale") and (vix_p >= 20.0 or vix_4h >= 5.0):
         bull_score += 1.0
         bull_reasons.append(f"VIX ตื่นกลัว ({vix_p:.1f} / {vix_4h:+.1f}% 4h)")
 

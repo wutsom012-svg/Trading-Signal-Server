@@ -840,8 +840,6 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                 elif use_be and be_trigger_price is not None and not reached_be_zone and low_p <= be_trigger_price:
                     reached_be_zone = True
                     active_sl = be_sl_price
-                    if active_sl != _prev_active_sl:
-                        sl_moved_at = b_time
 
             if active_sl != _prev_active_sl:
                 sl_moved_at = b_time

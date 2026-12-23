@@ -940,7 +940,8 @@ def run_analysis_cycle(symbols: List[str], args: argparse.Namespace) -> None:
                         print(f"🛑 [POST-AI HARD VETO] ปัดตก {symbol} ({basic_interval}): {' | '.join(veto_reasons)}")
                         continue
                 except Exception as veto_exc:
-                    print(f"⚠️ RiskGuard check warning: {veto_exc}")
+                    print(f"🛑 [POST-AI HARD VETO FAIL-CLOSED] RiskGuard error ({veto_exc}) -> ยกเลิกการส่งสัญญาณเพื่อความปลอดภัย")
+                    continue
 
                 # Ratio recalc after post_ai_veto (Auto-Calibrate / Auto-Snap)
                 try:
