@@ -76,10 +76,12 @@ def save_news_state(state: dict):
 
 def send_news_alert_telegram(symbol: str, hot_items: list[dict]) -> bool:
     env = load_env_file()
-    token = (env.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (env.get("TELEGRAM_CHAT_ID") or "").strip()
+    token = (env.get("BOOM_BOT_TOKEN") or env.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    boom_chat = (env.get("BOOM_CHAT_ID") or "").strip()
+    is_fallback = not bool(boom_chat)
+    chat_id = boom_chat if boom_chat else (env.get("TELEGRAM_CHAT_ID") or "").strip()
     if not token or not chat_id:
-        print("⚠️ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID")
+        print("⚠️ ไม่พบ TELEGRAM_BOT_TOKEN หรือ BOOM_CHAT_ID/TELEGRAM_CHAT_ID")
         return False
 
     now_th = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M TH")
@@ -101,7 +103,9 @@ def send_news_alert_telegram(symbol: str, hot_items: list[dict]) -> bool:
             timeout=15,
         )
         ok = r.status_code == 200
-        print(f"📨 [NEWS ALERT {symbol}] ส่งเข้า Telegram: {'สำเร็จ' if ok else f'ล้มเหลว HTTP {r.status_code}'}")
+        dest_lbl = "Signal (Fallback: TELEGRAM_CHAT_ID)" if is_fallback else "Macro (BOOM_CHAT_ID)"
+        status_lbl = "สำเร็จ" if ok else f"ล้มเหลว HTTP {r.status_code}: {r.text[:180]}"
+        print(f"📨 [NEWS ALERT {symbol}] ส่งเข้า {dest_lbl}: {status_lbl}")
         return ok
     except Exception as e:
         print(f"⚠️ [NEWS ALERT {symbol}] ส่ง Telegram ไม่สำเร็จ: {e}")
