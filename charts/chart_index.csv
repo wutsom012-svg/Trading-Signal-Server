@@ -1,1 +1,2 @@
 ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path,pnl_usd,fee_usd,balance_after
+REF-SCALP-15M-20261223_074803,d80bc956-c0fb-4f7c-a03f-c7a01b5cad3f,2026-12-23 07:48:03,scalp,15m,BTCUSDT,UP,47565.73,48664.18,46900.0,0.78,1.65,gemini-2.5-flash,PENDING,0.0,-,charts/scalp/15m/BTCUSDT/REF-SCALP-15M-20261223_074803_BTCUSDT_UP.png
