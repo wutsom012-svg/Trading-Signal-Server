@@ -1,5 +1,5 @@
 {
-  "updated_th": "2026-12-23 20:19 TH",
+  "updated_th": "2026-12-23 20:34 TH",
   "items": [
     {
       "time_th": "2026-12-23 19:04 TH",
@@ -75,6 +75,21 @@
       "time_th": "2026-12-23 20:19 TH",
       "source": "gold_macro",
       "title": "Final GDP q/q (+10m)"
+    },
+    {
+      "time_th": "2026-12-23 20:34 TH",
+      "source": "gold_macro",
+      "title": "Core PCE Price Index m/m (-5m)"
+    },
+    {
+      "time_th": "2026-12-23 20:34 TH",
+      "source": "gold_macro",
+      "title": "Final GDP q/q (-5m)"
+    },
+    {
+      "time_th": "2026-12-23 20:34 TH",
+      "source": "gold_macro",
+      "title": "Canada diversifies trade in tariff-free sectors, while manufacturers struggle - Reuters"
     }
   ]
 }
