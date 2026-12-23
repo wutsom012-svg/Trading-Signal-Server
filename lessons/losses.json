@@ -21,5 +21,28 @@
     "rsi_zone": "neutral",
     "be_would_save": false,
     "lesson": "setup failed structure and hit SL"
+  },
+  {
+    "ref_id": "REF-HYBRID-15M-20261223_234733",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-24 00:40:00",
+    "mode": "hybrid",
+    "symbol": "XAUUSD",
+    "interval": "15m",
+    "side": "down",
+    "entry": 3603.5,
+    "tp": 3586.34,
+    "sl": 3620.66,
+    "pnl_pct": -0.48,
+    "pnl_usd": -2.12,
+    "tp_dist_pct": 0.48,
+    "sl_dist_pct": 0.48,
+    "rr": 1.0,
+    "duration_mins": 52,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 43.5,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "DOWN above EMA20 (counter-trend)"
   }
 ]
