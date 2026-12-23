@@ -260,6 +260,48 @@ def check_open_position(symbol: str, exclude_modes: tuple[str, ...] = ("macro_bo
     return True, "OK"
 
 
+def check_portfolio_cap(max_total_open: int | None = None) -> tuple[bool, str]:
+    """Portfolio-wide open trade cap across ALL modes to prevent margin overflow on $100 account."""
+    if not INDEX_CSV.exists():
+        return True, "OK"
+    try:
+        df = pd.read_csv(INDEX_CSV)
+        if df.empty or "status" not in df.columns:
+            return True, "OK"
+        cap = int(max_total_open) if max_total_open is not None else _env_int("MAX_PORTFOLIO_OPEN", 2)
+        pending_all = df[df["status"].astype(str).str.upper().str.strip() == "PENDING"]
+        if len(pending_all) >= cap:
+            refs = ", ".join(pending_all["ref_id"].astype(str).tail(3).tolist())
+            return False, f"VETO_PORTFOLIO_CAP (เปิดค้างรวมทุกโหมดเต็ม {len(pending_all)}/{cap} ไม้ | {refs})"
+    except Exception:
+        pass
+    return True, "OK"
+
+
+def check_daily_loss_only() -> tuple[bool, str]:
+    """Global Daily MaxDrawdown guard (-5%/day across ALL modes) for VIP & Standard legs."""
+    if not INDEX_CSV.exists():
+        return True, "OK"
+    try:
+        df = pd.read_csv(INDEX_CSV)
+        if df.empty or "status" not in df.columns or "pnl_usd" not in df.columns or "closed_at" not in df.columns:
+            return True, "OK"
+        now_th = datetime.now(TH_TZ).replace(tzinfo=None)
+        today_prefix = now_th.strftime("%Y-%m-%d")
+        done = df[df["status"].astype(str).str.upper().isin(["WIN", "LOSS", "BE", "TIMEOUT"])]
+        today_df = done[done["closed_at"].astype(str).str.startswith(today_prefix)]
+        if not today_df.empty:
+            daily_pnl = float(pd.to_numeric(today_df["pnl_usd"], errors="coerce").fillna(0.0).sum())
+            start_bal = _env_float("PORTFOLIO_USDT", 100.0)
+            max_daily_loss_pct = _env_float("MAX_DAILY_LOSS_PCT", 5.0)
+            loss_limit_usd = -(start_bal * (max_daily_loss_pct / 100.0))
+            if daily_pnl <= loss_limit_usd:
+                return False, f"🛑 Daily MaxDrawdown รวมทุกโหมด: วันนี้ติดลบ {daily_pnl:.2f}$ (เกิน -{max_daily_loss_pct:g}%) -> พักถึงเที่ยงคืน"
+    except Exception:
+        pass
+    return True, "OK"
+
+
 def get_htf_trend_state(symbol: str, interval: str) -> tuple[str, str]:
     """Enforce Higher-Timeframe EMA20 vs EMA50 lock (15m->1h, 1h->4h)."""
     tf_norm = str(interval or "15m").lower().strip()
@@ -390,6 +432,10 @@ def pre_ai_gate(symbol: str, interval: str, df: pd.DataFrame, force: bool = Fals
     cb_ok, cb_msg = check_circuit_breaker(symbol)
     if not cb_ok:
         return False, cb_msg, regime
+
+    cap_ok, cap_msg = check_portfolio_cap()
+    if not cap_ok:
+        return False, cap_msg, regime
 
     pos_ok, pos_msg = check_open_position(symbol)
     if not pos_ok:

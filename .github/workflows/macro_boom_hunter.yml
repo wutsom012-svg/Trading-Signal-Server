@@ -1,10 +1,10 @@
-name: 2. Macro Boom & Crypto Squeeze Hunter (Gold 1h + BTC/SOL 15m)
+name: 2. Macro Boom & BTC Squeeze V3.2 Hunter (Gold 1h + BTC 15m)
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: "🎯 เป้าหมายห้อง VIP (Default: ALL_BOOM = ทอง 1h + BTC/SOL 15m)"
+        description: "🎯 เป้าหมายห้อง VIP (Default: ALL_BOOM = ทอง 1h Macro Boom + BTC 15m Squeeze V3.2)"
         type: choice
         required: false
         default: "ALL_BOOM"
@@ -12,22 +12,18 @@ on:
           - "ALL_BOOM"
           - "GOLD_BOOM"
           - "CRYPTO_BOOM"
-      crypto_strategy:
-        description: "⚡ สูตรล่าคริปโต (Default: BOTH = ช้อนไส้ Sweep + เกาะจรวด Vol ระเบิด)"
-        type: choice
-        required: false
-        default: "BOTH"
-        options:
-          - "BOTH"
-          - "LIQUIDITY_SWEEP"
-          - "SQUEEZE_IGNITION"
       crypto_symbols:
-        description: "🪙 เหรียญคริปโตที่เฝ้าจรวด (Default: BTCUSDT SOLUSDT)"
+        description: "🪙 เหรียญคริปโต (Default: BTCUSDT | ถอด SOLUSDT ที่ Corr 0.834 & ติดลบ)"
         type: string
         required: false
-        default: "BTCUSDT SOLUSDT"
+        default: "BTCUSDT"
+      vol_threshold:
+        description: "📊 เกณฑ์ Vol ระเบิดของ BTC Squeeze (Default: 3.2x ผ่าน Backtest บวกทั้ง 2 ครึ่ง)"
+        type: string
+        required: false
+        default: "3.2"
       force_run:
-        description: "⚡ บังคับเทสต์ทันที (ข้ามเงื่อนไข Shock/Sweep/Cooldown)"
+        description: "⚡ บังคับเทสต์ทันที (ข้ามเงื่อนไข Shock/Vol/Cooldown)"
         type: boolean
         required: false
         default: false
@@ -62,7 +58,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run V15.2 Gold Macro Boom (1h) & Crypto Squeeze/Sweep (15m)
+      - name: Run V15.5 Gold Macro Boom (1h) & BTC Squeeze V3.2 (15m Fixed 3R)
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -80,35 +76,39 @@ jobs:
           FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
           ROTATION_MODE: "gemini_first"
           PORTFOLIO_USDT: "100"
+          RISK_PCT: "2.0"
+          TRADE_LEVERAGE: "5.0"
           GOLD_FEE_PCT: "0.04"
           PAPER_FEE_PCT: "0.10"
+          MAX_PORTFOLIO_OPEN: "2"
+          MAX_DAILY_LOSS_PCT: "5.0"
         run: |
           TARGET="${{ inputs.target || 'ALL_BOOM' }}"
-          C_STRAT="${{ inputs.crypto_strategy || 'BOTH' }}"
-          C_SYMS="${{ inputs.crypto_symbols || 'BTCUSDT SOLUSDT' }}"
+          C_SYMS="${{ inputs.crypto_symbols || 'BTCUSDT' }}"
+          VOL_TH="${{ inputs.vol_threshold || '3.2' }}"
           FORCE_FLAG=""
           DRY_FLAG=""
           if [ "${{ inputs.force_run || 'false' }}" = "true" ]; then FORCE_FLAG="--force"; fi
           if [ "${{ inputs.dry_run || 'false' }}" = "true" ]; then DRY_FLAG="--dry-run"; fi
 
           echo "========================================================"
-          echo "💥 [V15.2 VIP BOOM] TARGET: $TARGET | CRYPTO: $C_SYMS ($C_STRAT)"
+          echo "💥 [V15.5 VIP BOOM] TARGET: $TARGET | BTC SQUEEZE: $C_SYMS (Vol>=$VOL_TH, Fixed TP 3.0R)"
           echo "========================================================"
 
           case "$TARGET" in
             ALL_BOOM)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --strategy "$C_STRAT" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
+              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
               ;;
             GOLD_BOOM)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG
               ;;
             CRYPTO_BOOM)
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --strategy "$C_STRAT" --cooldown 90 $FORCE_FLAG $DRY_FLAG
+              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG
               ;;
             *)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --strategy "$C_STRAT" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
+              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
               ;;
           esac
 
@@ -119,7 +119,7 @@ jobs:
           git add charts/ 2>/dev/null || true
           git add -f lessons/ cache/boom_state.json cache/crypto_boom_state.json cache/trailing_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V15.2 signals, charts & oracle memory"
+            git commit -m "chore(bot): update V15.5 signals, charts & state"
             for i in 1 2 3; do
               git pull --rebase origin main && git push origin main && break
               sleep 3

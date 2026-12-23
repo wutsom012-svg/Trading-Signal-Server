@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""V15.4 Crypto Squeeze & Sweep Hunter (BTCUSDT / SOLUSDT 15m):
-Formula 1: LIQUIDITY_SWEEP (ช้อนไส้ RR สูง 1:8 Cap + ตรวจไส้ไม่แตก 0 < raw_dist <= 1.2% + Trailing Stop @ 1.5R)
-Formula 2: SQUEEZE_IGNITION (เกาะจรวด Vol >= 2.8x + กรอง Funding กันไล่ดอย + Trailing Stop @ 1.5R)
-Sends directly to BOOM_CHAT_ID (with fallback to TELEGRAM_CHAT_ID).
+"""V15.5 Crypto Squeeze Ignition Hunter (Verified BTCUSDT 15m):
+- Backtest Verified (91d): BTCUSDT SQUEEZE_V3.2 (Vol >= 3.2x) + Fixed TP 3.0R (+5.13R | H1 +0.37R / H2 +4.77R)
+- SOLUSDT removed (0.834 correlation + negative expectancy)
+- LIQUIDITY_SWEEP disabled by default (-40.26R BTC / -70.20R SOL)
+- Enforces Global Portfolio Cap (max 2 open) & Daily Max Drawdown (-5%/day)
 """
 import argparse
 import csv
@@ -31,7 +32,6 @@ CSV_HEADERS = [
 
 
 def _round_px(val: float) -> float:
-    """Dynamic tick precision so both BTC ($50k) and low-price altcoins (XRP/DOGE) keep exact RR."""
     a = abs(float(val))
     if a >= 1000:
         return round(float(val), 2)
@@ -79,38 +79,10 @@ def has_open_crypto_boom(symbol: str) -> bool:
 
 
 def fetch_crypto_candles(symbol: str, interval: str = "15m", limit: int = 150) -> pd.DataFrame:
-    try:
-        from crypto_data.getter import Config as GetterConfig, get_candles
-        GetterConfig.SYMBOL = symbol
-        GetterConfig.INTERVAL = interval
-        df = get_candles(interval=interval, limit=limit)
-        if df is not None and len(df) >= 50:
-            return df
-    except Exception:
-        pass
-
-    bar_map = {"5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H"}
-    inst = f"{symbol[:-4]}-USDT" if symbol.endswith("USDT") else symbol
-    r = requests.get(
-        "https://www.okx.com/api/v5/market/candles",
-        params={"instId": inst, "bar": bar_map.get(interval, "15m"), "limit": str(min(limit, 300))},
-        timeout=12,
-    )
-    payload = r.json()
-    if payload.get("code") != "0" or not payload.get("data"):
-        return pd.DataFrame()
-    rows = []
-    for c in reversed(payload["data"]):
-        dt_th = datetime.fromtimestamp(int(c[0]) / 1000, tz=timezone.utc).astimezone(TH_TZ).strftime("%Y-%m-%d %H:%M:%S")
-        rows.append({
-            "time": dt_th,
-            "open": float(c[1]),
-            "high": float(c[2]),
-            "low": float(c[3]),
-            "close": float(c[4]),
-            "volume": float(c[5]),
-        })
-    return pd.DataFrame(rows)
+    from crypto_data.getter import Config as GetterConfig, get_candles
+    GetterConfig.SYMBOL = symbol
+    GetterConfig.INTERVAL = interval
+    return get_candles(interval=interval, limit=limit)
 
 
 def _calc_rsi(close: pd.Series, period: int = 14) -> pd.Series:
@@ -130,8 +102,8 @@ def _calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.ewm(alpha=1 / period, adjust=False).mean()
 
 
-def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "BOTH") -> dict:
-    """Detect Formula 1 (LIQUIDITY_SWEEP) or Formula 2 (SQUEEZE_IGNITION)."""
+def detect_squeeze_v32(df: pd.DataFrame, futures: dict, vol_threshold: float = 3.2) -> dict:
+    """Detect Verified SQUEEZE_V3.2 setup (Vol >= 3.2x + EMA20 breakout + Funding cap -> Fixed TP 3.0R)."""
     d = df.copy()
     for col in ("open", "high", "low", "close", "volume"):
         d[col] = pd.to_numeric(d[col], errors="coerce")
@@ -157,13 +129,9 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
     live_v_x = round(float(live["volume"]) / avg_vol, 2)
     live_body_pct = ((float(live["close"]) - float(live["open"])) / max(float(live["open"]), 1e-9)) * 100.0
 
-    prev20_low = float(win20["low"].min())
-    prev20_high = float(win20["high"].max())
-
-    body = abs(c_c - c_o)
     bar_rng = max(c_h - c_l, 1e-9)
-    lower_wick = min(c_o, c_c) - c_l
-    upper_wick = c_h - max(c_o, c_c)
+    body_pct = ((c_c - c_o) / max(c_o, 1e-9)) * 100.0
+    close_pos = (c_c - c_l) / bar_rng
 
     fr = float(futures.get("funding_rate") or 0.0)
     oi_chg = futures.get("oi_chg_1h_pct")
@@ -177,131 +145,73 @@ def detect_crypto_boom_setup(df: pd.DataFrame, futures: dict, strategy: str = "B
         "atr": round(c_atr, 6),
         "ema20": _round_px(c_ema20),
         "ema50": _round_px(c_ema50),
-        "prev20_low": _round_px(prev20_low),
-        "prev20_high": _round_px(prev20_high),
     }
 
-    if strategy in ("BOTH", "SQUEEZE_IGNITION"):
-        body_pct = ((c_c - c_o) / max(c_o, 1e-9)) * 100.0
-        close_pos = (c_c - c_l) / bar_rng
+    # Closed-bar verified SQUEEZE_V3.2 (UP)
+    if vol_x >= vol_threshold and body_pct >= 0.45 and close_pos >= 0.65 and c_c > c_ema20 and fr < 0.00030:
+        reasons = [f"Vol ระเบิด {vol_x}x >= {vol_threshold}x (แท่งเขียว +{body_pct:.2f}% ทะลุ EMA20)"]
+        if fr <= 0.00005:
+            reasons.append(f"Funding ต่ำ/ติดลบ ({fr*100:+.4f}%) -> แรงบีบ Short Squeeze")
+        if oi_chg is not None and oi_chg <= -0.8:
+            reasons.append(f"OI ยุบ {oi_chg:+.2f}% 1h -> ล้างพอร์ตฝั่ง Short จริง")
+        sl_dist = min(max(c_atr * 1.25, c_c * 0.0055), c_c * 0.0135)
+        return {
+            "matched": True,
+            "formula": "SQUEEZE_V3.2",
+            "trigger": f"SQUEEZE_UP_VOL{vol_x}X",
+            "side": "UP",
+            "entry": _round_px(float(live["close"])),
+            "sl_dist": sl_dist,
+            "fixed_rr": 3.0,
+            "reasons": reasons,
+            "meta": meta,
+        }
 
-        if vol_x >= 2.8 and body_pct >= 0.45 and close_pos >= 0.65 and c_c > c_ema20 and fr < 0.00030:
-            reasons = [f"Vol ระเบิด {vol_x}x (แท่งเขียว +{body_pct:.2f}% ทะลุ EMA20)"]
-            if fr <= 0.00005:
-                reasons.append(f"Funding ต่ำ/ติดลบ ({fr*100:+.4f}%) -> Short โดนบีบ")
-            if oi_chg is not None and oi_chg <= -0.8:
-                reasons.append(f"OI ยุบ {oi_chg:+.2f}% 1h -> ล้างพอร์ตฝั่ง Short จริง")
-            sl_dist = min(max(c_atr * 1.25, c_c * 0.0055), c_c * 0.0135)
+    # Closed-bar verified SQUEEZE_V3.2 (DOWN)
+    if vol_x >= vol_threshold and body_pct <= -0.45 and close_pos <= 0.35 and c_c < c_ema20 and fr > -0.00025:
+        reasons = [f"Vol ระเบิดขาลง {vol_x}x >= {vol_threshold}x (แท่งแดง {body_pct:.2f}% หลุด EMA20)"]
+        if fr >= 0.00008:
+            reasons.append(f"Funding สูง ({fr*100:+.4f}%) -> แรงเท Long Flush")
+        if oi_chg is not None and oi_chg <= -0.8:
+            reasons.append(f"OI ยุบ {oi_chg:+.2f}% 1h -> ล้างพอร์ตฝั่ง Long จริง")
+        sl_dist = min(max(c_atr * 1.25, c_c * 0.0055), c_c * 0.0135)
+        return {
+            "matched": True,
+            "formula": "SQUEEZE_V3.2",
+            "trigger": f"SQUEEZE_DOWN_VOL{vol_x}X",
+            "side": "DOWN",
+            "entry": _round_px(float(live["close"])),
+            "sl_dist": sl_dist,
+            "fixed_rr": 3.0,
+            "reasons": reasons,
+            "meta": meta,
+        }
+
+    # Extreme Live-bar early catch (Vol >= 4.2x & body >= 0.90% + Funding filter)
+    l_c = float(live["close"])
+    if live_v_x >= max(4.2, vol_threshold + 1.0) and abs(live_body_pct) >= 0.90:
+        l_side = "UP" if live_body_pct > 0 else "DOWN"
+        if (l_side == "UP" and l_c > c_ema20 and fr < 0.00030) or (l_side == "DOWN" and l_c < c_ema20 and fr > -0.00025):
+            sl_dist = min(max(c_atr * 1.35, l_c * 0.0065), l_c * 0.0145)
             return {
                 "matched": True,
-                "formula": "SQUEEZE_IGNITION",
-                "trigger": f"SQUEEZE_ROCKET_UP_VOL{vol_x}X",
-                "side": "UP",
-                "entry": _round_px(float(live["close"])),
+                "formula": "SQUEEZE_V3.2",
+                "trigger": f"LIVE_ROCKET_{l_side}_VOL{live_v_x}X",
+                "side": l_side,
+                "entry": _round_px(l_c),
                 "sl_dist": sl_dist,
-                "cap_rr": 6.0,
-                "reasons": reasons,
+                "fixed_rr": 3.0,
+                "reasons": [
+                    f"จรวดกลางแท่ง! Live Vol {live_v_x}x | แท่งพุ่ง {live_body_pct:+.2f}%",
+                    f"Funding: {fr*100:+.4f}% ({futures.get('crowding', 'N/A')})",
+                ],
                 "meta": meta,
             }
-
-        if vol_x >= 2.8 and body_pct <= -0.45 and close_pos <= 0.35 and c_c < c_ema20 and fr > -0.00025:
-            reasons = [f"Vol ระเบิดขาลง {vol_x}x (แท่งแดง {body_pct:.2f}% หลุด EMA20)"]
-            if fr >= 0.00008:
-                reasons.append(f"Funding สูง ({fr*100:+.4f}%) -> Long โดนเท")
-            if oi_chg is not None and oi_chg <= -0.8:
-                reasons.append(f"OI ยุบ {oi_chg:+.2f}% 1h -> ล้างพอร์ตฝั่ง Long จริง")
-            sl_dist = min(max(c_atr * 1.25, c_c * 0.0055), c_c * 0.0135)
-            return {
-                "matched": True,
-                "formula": "SQUEEZE_IGNITION",
-                "trigger": f"SQUEEZE_FLUSH_DOWN_VOL{vol_x}X",
-                "side": "DOWN",
-                "entry": _round_px(float(live["close"])),
-                "sl_dist": sl_dist,
-                "cap_rr": 6.0,
-                "reasons": reasons,
-                "meta": meta,
-            }
-
-        l_c = float(live["close"])
-        if live_v_x >= 3.8 and abs(live_body_pct) >= 0.85:
-            l_side = "UP" if live_body_pct > 0 else "DOWN"
-            if (l_side == "UP" and l_c > c_ema20 and fr < 0.00030) or (l_side == "DOWN" and l_c < c_ema20 and fr > -0.00025):
-                sl_dist = min(max(c_atr * 1.35, l_c * 0.0065), l_c * 0.0145)
-                return {
-                    "matched": True,
-                    "formula": "SQUEEZE_IGNITION",
-                    "trigger": f"LIVE_ROCKET_{l_side}_VOL{live_v_x}X",
-                    "side": l_side,
-                    "entry": _round_px(l_c),
-                    "sl_dist": sl_dist,
-                    "cap_rr": 6.0,
-                    "reasons": [
-                        f"จรวดกลางแท่ง! Live Vol {live_v_x}x | แท่งพุ่ง {live_body_pct:+.2f}%",
-                        f"Funding: {fr*100:+.4f}% ({futures.get('crowding', 'N/A')})",
-                    ],
-                    "meta": meta,
-                }
-
-    if strategy in ("BOTH", "LIQUIDITY_SWEEP"):
-        if (
-            c_l < prev20_low
-            and c_c > prev20_low
-            and lower_wick >= max(body * 1.4, c_c * 0.0018)
-            and (fr <= 0.00005 or c_rsi <= 42.0 or vol_x >= 1.5)
-        ):
-            entry_p = _round_px(float(live["close"]))
-            raw_sl = c_l * (1.0 - 0.0008)
-            raw_dist = entry_p - raw_sl
-            if 0.0 < raw_dist <= entry_p * 0.0120:
-                sl_dist = max(raw_dist, entry_p * 0.0035)
-                reasons = [
-                    f"Liquidity Sweep กวาด Low 20 แท่ง ({_round_px(prev20_low)}) แล้วดึงไส้กลับ (ไส้ล่าง {lower_wick/c_c*100:.2f}%)",
-                    f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
-                ]
-                return {
-                    "matched": True,
-                    "formula": "LIQUIDITY_SWEEP",
-                    "trigger": "SWEEP_RECLAIM_UP",
-                    "side": "UP",
-                    "entry": entry_p,
-                    "sl_dist": sl_dist,
-                    "cap_rr": 8.0,
-                    "reasons": reasons,
-                    "meta": meta,
-                }
-
-        if (
-            c_h > prev20_high
-            and c_c < prev20_high
-            and upper_wick >= max(body * 1.4, c_c * 0.0018)
-            and (fr >= 0.00010 or c_rsi >= 62.0 or vol_x >= 1.5)
-        ):
-            entry_p = _round_px(float(live["close"]))
-            raw_sl = c_h * (1.0 + 0.0008)
-            raw_dist = raw_sl - entry_p
-            if 0.0 < raw_dist <= entry_p * 0.0120:
-                sl_dist = max(raw_dist, entry_p * 0.0035)
-                reasons = [
-                    f"Liquidity Sweep กวาด High 20 แท่ง ({_round_px(prev20_high)}) แล้วตบไส้กลับ (ไส้บน {upper_wick/c_c*100:.2f}%)",
-                    f"Funding: {fr*100:+.4f}% | RSI: {c_rsi:.1f} | Vol: {vol_x}x",
-                ]
-                return {
-                    "matched": True,
-                    "formula": "LIQUIDITY_SWEEP",
-                    "trigger": "SWEEP_REJECT_DOWN",
-                    "side": "DOWN",
-                    "entry": entry_p,
-                    "sl_dist": sl_dist,
-                    "cap_rr": 8.0,
-                    "reasons": reasons,
-                    "meta": meta,
-                }
 
     return {"matched": False, "meta": meta}
 
 
-def draw_crypto_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol: str, formula: str, side: str, entry: float, sl: float, trail_start: float, tp: float):
+def draw_crypto_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol: str, side: str, entry: float, sl: float, tp: float):
     import matplotlib
     matplotlib.use("Agg")
     import mplfinance as mpf
@@ -313,10 +223,10 @@ def draw_crypto_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol
     plot_df = plot_df.rename(columns=rename_map)
 
     hlines = dict(
-        hlines=[entry, sl, trail_start, tp],
-        colors=["#facc15", "#ef4444", "#38bdf8", "#22c55e"],
-        linestyle=["-", "--", ":", "-."],
-        linewidths=[1.4, 1.4, 1.2, 1.4],
+        hlines=[entry, sl, tp],
+        colors=["#facc15", "#ef4444", "#22c55e"],
+        linestyle=["-", "--", "-."],
+        linewidths=[1.4, 1.4, 1.5],
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     mpf.plot(
@@ -327,7 +237,7 @@ def draw_crypto_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol
         ema=(20, 50),
         volume=True,
         figsize=(10, 6.5),
-        title=f"{formula} | {symbol} 15m ({side})",
+        title=f"SQUEEZE V3.2 (FIXED 3R) | {symbol} 15m ({side})",
         savefig=dict(fname=str(out_path), dpi=130, bbox_inches="tight"),
     )
 
@@ -338,7 +248,7 @@ def draw_crypto_boom_chart(df: pd.DataFrame, out_path: Path, ref_id: str, symbol
         canvas = Image.new("RGB", (w, h + banner_h), color=(15, 23, 42))
         canvas.paste(img, (0, banner_h))
         draw = ImageDraw.Draw(canvas)
-        txt = f"[{ref_id}] {formula} | {symbol} ({side}) | Entry:{entry} | SL:{sl} | Trail@1.5R:{trail_start} | Cap:{tp}"
+        txt = f"[{ref_id}] SQUEEZE_V3.2 | {symbol} ({side}) | Entry:{entry} | SL:{sl} | Fixed TP(3R):{tp}"
         draw.text((12, 10), txt, fill=(56, 189, 248))
         canvas.save(out_path)
     except Exception:
@@ -376,15 +286,26 @@ def append_crypto_boom_csv(ref_id: str, symbol: str, interval: str, side: str, e
         writer.writerow(row)
 
 
-def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: str = "BOTH", cooldown_mins: int = 90, force: bool = False, dry_run: bool = False):
+def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_threshold: float = 3.2, cooldown_mins: int = 90, force: bool = False, dry_run: bool = False):
     from boom_hunter import format_vip_position_sizing, send_boom_telegram
     from engine.cause_effect_memory import recall_relevant_lessons
     from engine.crypto_squeeze_radar import get_crypto_breaking_news, get_futures_metrics
     from engine.oracle_debate import _parallel_oracle_json, _save_oracle_meta
+    from helper.risk_guard import check_daily_loss_only, check_portfolio_cap
 
     print("=" * 68, flush=True)
-    print(f"⚡ [V15.4 CRYPTO SQUEEZE & SWEEP HUNTER] {symbols} ({interval}) | สูตร: {strategy} | Cooldown: {cooldown_mins}m", flush=True)
+    print(f"⚡ [V15.5 BTC SQUEEZE V3.2 HUNTER] {symbols} ({interval}) | Vol>={vol_threshold}x | Fixed TP 3.0R | CD:{cooldown_mins}m", flush=True)
     print("=" * 68, flush=True)
+
+    if not force:
+        ok_cap, cap_msg = check_portfolio_cap()
+        if not ok_cap:
+            print(f"⏸️ [CRYPTO BOOM] ข้าม: {cap_msg}", flush=True)
+            return
+        ok_dl, dl_msg = check_daily_loss_only()
+        if not ok_dl:
+            print(f"🛑 [CRYPTO BOOM] ข้าม: {dl_msg}", flush=True)
+            return
 
     state = load_state()
     news_cache = None
@@ -395,7 +316,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
             continue
 
         if not force and has_open_crypto_boom(symbol):
-            print(f"⏸️ [{symbol}] มีไม้ crypto_boom ค้าง PENDING อยู่ -> รอ Trailing Stop ปิดไม้ก่อน", flush=True)
+            print(f"⏸️ [{symbol}] มีไม้ crypto_boom ค้าง PENDING อยู่ -> รอปิดไม้ก่อน", flush=True)
             continue
 
         last_ts = float((state.get("last_sent_ts") or {}).get(symbol, 0.0))
@@ -410,7 +331,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
             continue
 
         futures = get_futures_metrics(symbol)
-        setup = detect_crypto_boom_setup(df, futures, strategy=strategy)
+        setup = detect_squeeze_v32(df, futures, vol_threshold=vol_threshold)
         meta = setup.get("meta", {})
         oi_txt = f"{futures.get('oi_chg_1h_pct')}%" if futures.get("oi_chg_1h_pct") is not None else "N/A"
         ls_txt = str(futures.get("ls_ratio")) if futures.get("ls_ratio") is not None else "N/A"
@@ -424,19 +345,19 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
 
         if not setup.get("matched"):
             if not force:
-                print(f"😴 [{symbol}] ยังไม่มีไส้ Sweep หรือ Vol ระเบิด (>=2.8x) -> ซุ่มรอต่อ", flush=True)
+                print(f"😴 [{symbol}] ยังไม่มีแท่ง Vol ระเบิด (>={vol_threshold}x) -> ซุ่มรอต่อ", flush=True)
                 continue
             c_price = float(meta.get("price") or 0.0)
             c_atr = float(meta.get("atr") or (c_price * 0.005))
             side = "UP" if c_price >= float(meta.get("ema20") or c_price) else "DOWN"
             setup = {
                 "matched": True,
-                "formula": "SQUEEZE_IGNITION" if strategy == "SQUEEZE_IGNITION" else "LIQUIDITY_SWEEP",
+                "formula": "SQUEEZE_V3.2",
                 "trigger": f"FORCED_TEST_{side}",
                 "side": side,
                 "entry": _round_px(c_price),
-                "sl_dist": max(c_atr * 1.25, c_price * 0.0050),
-                "cap_rr": 6.0,
+                "sl_dist": max(c_atr * 1.25, c_price * 0.0055),
+                "fixed_rr": 3.0,
                 "reasons": [f"FORCED_TEST | Funding: {futures.get('funding_pct', 0):+.4f}% | Vol: {meta.get('vol_x')}x"],
                 "meta": meta,
             }
@@ -445,30 +366,30 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
             news_cache = get_crypto_breaking_news(use_cache=True, limit=10)
 
         side = setup["side"]
-        formula = setup["formula"]
         trigger = setup["trigger"]
         entry = float(setup["entry"])
         sl_dist = float(setup["sl_dist"])
-        cap_rr = float(setup["cap_rr"])
+        fixed_rr = float(setup["fixed_rr"])
 
         _save_oracle_meta(
             symbol,
             {"timestamp_th": datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S TH"), "shocks": setup["reasons"]},
-            {"session": formula, "pro_triggers": [trigger], "usd_red_news": news_cache[:2]},
+            {"session": "SQUEEZE_V3.2", "pro_triggers": [trigger], "usd_red_news": news_cache[:2]},
+            mode="crypto_boom",
         )
 
         memory_txt = recall_relevant_lessons(symbol, limit=5)
         prompt = (
-            "You are a Crypto Derivatives & Short-Squeeze Risk Judge (Binance/OKX Futures + Tech/Crypto Catalyst Specialist).\n"
-            f"Asset: {symbol} ({interval}) | Formula: {formula} ({trigger}) | Proposed Side: {side}\n"
+            "You are a Crypto Derivatives & Short-Squeeze Risk Judge for BTCUSDT 15m SQUEEZE_V3.2 (Vol >= 3.2x, Fixed TP 3.0R).\n"
+            f"Asset: {symbol} ({interval}) | Trigger: {trigger} | Proposed Side: {side}\n"
             f"Setup Reasons: {json.dumps(setup['reasons'], ensure_ascii=False)}\n"
             f"Futures Metrics: {json.dumps(futures, ensure_ascii=False)}\n"
-            f"Breaking Crypto/Tech Headlines (last 24h): {json.dumps(news_cache[:8], ensure_ascii=False)}\n"
+            f"Breaking Crypto/Tech Headlines (24h): {json.dumps(news_cache[:8], ensure_ascii=False)}\n"
             f"{memory_txt}\n\n"
-            "Verify if this liquidity sweep or volume squeeze has genuine squeeze/news/structure edge worth riding with a Trailing Stop (1.5R -> 6R/8R).\n"
+            "Verify if this high-volume squeeze breakout has genuine momentum/catalyst edge for a Fixed 3.0R target (no early BE).\n"
             "Return ONLY valid JSON:\n"
             '{"approve": true, "macro_bias": "BULLISH|BEARISH|NEUTRAL", "avoid_side": "UP|DOWN|NONE", '
-            '"confidence": 0.76, "catalyst_th": "ปัจจัยข่าวหรือแรง Squeeze สั้นๆ 1 บรรทัด", "oracle_summary_th": "สรุปแผนลากคำใหญ่ 1-2 บรรทัด"}'
+            '"confidence": 0.76, "catalyst_th": "ปัจจัยข่าวหรือแรง Squeeze สั้นๆ 1 บรรทัด", "oracle_summary_th": "สรุปแผน Fixed TP 3R 1-2 บรรทัด"}'
         )
         verdict, winner_mdl = _parallel_oracle_json(prompt, wait_cap=12.0)
         verdict = verdict or {}
@@ -482,40 +403,36 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
 
         if side == "UP":
             sl = _round_px(entry - sl_dist)
-            trail_start = _round_px(entry + sl_dist * 1.5)
-            tp = _round_px(entry + sl_dist * cap_rr)
+            tp = _round_px(entry + sl_dist * fixed_rr)
         else:
             sl = _round_px(entry + sl_dist)
-            trail_start = _round_px(entry - sl_dist * 1.5)
-            tp = _round_px(entry - sl_dist * cap_rr)
+            tp = _round_px(entry - sl_dist * fixed_rr)
 
         sl_pct = round((sl_dist / entry) * 100.0, 2)
+        tp_pct = round((sl_dist * fixed_rr / entry) * 100.0, 2)
         sizing_line = format_vip_position_sizing(entry, sl)
         now_str = datetime.now(TH_TZ).strftime("%Y%m%d_%H%M%S")
-        tag_short = "SWEEP" if formula == "LIQUIDITY_SWEEP" else "SQZ"
-        ref_id = f"REF-{tag_short}-{symbol[:3]}-{now_str}"
+        ref_id = f"REF-SQZ-{symbol[:3]}-{now_str}"
         chart_path = BASE_DIR / "charts" / "crypto_boom" / interval / symbol / f"{ref_id}_{symbol}_{side}.png"
-        draw_crypto_boom_chart(df, chart_path, ref_id, symbol, formula, side, entry, sl, trail_start, tp)
+        draw_crypto_boom_chart(df, chart_path, ref_id, symbol, side, entry, sl, tp)
 
-        formula_th = "🎯 ช้อนไส้ Liquidity Sweep (RR สูง)" if formula == "LIQUIDITY_SWEEP" else "🚀 เกาะจรวด Squeeze Ignition (Vol ระเบิด)"
         dir_icon = "🟢 LONG / BUY" if side == "UP" else "🔴 SHORT / SELL"
         catalyst_th = verdict.get("catalyst_th") or setup["reasons"][0]
-        summary_th = verdict.get("oracle_summary_th") or "แรงบีบ Futures + วอลุ่มสอดคล้อง รัน Trailing Stop ลากคำใหญ่"
+        summary_th = verdict.get("oracle_summary_th") or "วอลุ่มระเบิด >= 3.2x + Futures สอดคล้อง ถือจบ Fixed TP 3.0R ไม่บังทุนเร็ว"
 
         caption = (
-            f"⚡ CRYPTO SQUEEZE & SWEEP HUNTER (V15.4)\n"
+            f"⚡ BTC SQUEEZE V3.2 HUNTER (V15.5)\n"
             f"🔖 รหัส: {ref_id}\n"
             f"🪙 คู่เทรด: {symbol} ({interval}) | {dir_icon}\n"
-            f"🧪 สูตร: {formula_th}\n"
+            f"🧪 สูตร: 🚀 Squeeze Ignition Vol >= {vol_threshold}x (ผ่าน Backtest บวกทั้ง 2 ครึ่ง)\n"
             f"📊 Futures ({futures.get('source')}): Funding {futures.get('funding_pct', 0):+.4f}% | OI 1h: {oi_txt} | L/S: {ls_txt}\n"
             f"🔥 ตัวจุดชนวน: {catalyst_th}\n"
-            f"🎯 แผน Trailing Stop (รันคำใหญ่):\n"
+            f"🎯 แผน Fixed TP 3.0R (ตั้ง Limit รอจบ ไม่มีบังทุนเร็ว):\n"
             f"  • Entry: {entry}\n"
-            f"  • SL แคบ: {sl} (-{sl_pct}%)\n"
-            f"  • ล็อกทุน + เริ่มลาก SL: {trail_start} (+1.5R)\n"
-            f"  • เป้าลากสูงสุด: {tp} (+{cap_rr:.0f}R)\n"
+            f"  • SL: {sl} (-{sl_pct}%)\n"
+            f"  • TP เป้าจบ: {tp} (+{tp_pct}% | RR 1:{fixed_rr:.1f})\n"
             f"{sizing_line}\n"
-            f"🧠 Oracle ({winner_mdl or 'SqueezeRule'} | Conf {conf}): {summary_th}"
+            f"🧠 Oracle ({winner_mdl or 'SqueezeV32'} | Conf {conf}): {summary_th}"
         )
 
         print("\n" + caption + "\n", flush=True)
@@ -533,22 +450,22 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", strategy: 
             tp=tp,
             sl=sl,
             conf=conf,
-            rr=cap_rr,
-            model_name=winner_mdl or f"{formula.lower()}_v154",
+            rr=fixed_rr,
+            model_name=winner_mdl or "squeeze_v32_v155",
             chart_rel=str(chart_path.relative_to(BASE_DIR)),
         )
         send_boom_telegram(caption, chart_path)
 
         state.setdefault("last_sent_ts", {})[symbol] = time.time()
         save_state(state)
-        print(f"✅ [{symbol}] เปิดไม้ {ref_id} สำเร็จ! ส่งเข้าห้อง VIP + ติดตามด้วย Trailing Stop", flush=True)
+        print(f"✅ [{symbol}] เปิดไม้ {ref_id} สำเร็จ! ส่งเข้าห้อง VIP (Fixed TP 3.0R)", flush=True)
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="V15.4 Crypto Squeeze & Sweep Hunter")
-    p.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT", "SOLUSDT"])
+    p = argparse.ArgumentParser(description="V15.5 BTC Squeeze V3.2 Hunter")
+    p.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT"])
     p.add_argument("--interval", default="15m")
-    p.add_argument("--strategy", default="BOTH", choices=["BOTH", "LIQUIDITY_SWEEP", "SQUEEZE_IGNITION"])
+    p.add_argument("--vol", type=float, default=3.2)
     p.add_argument("--cooldown", type=int, default=90)
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -556,7 +473,7 @@ if __name__ == "__main__":
     run_crypto_boom_hunter(
         symbols=args.symbols,
         interval=args.interval.lower().strip(),
-        strategy=args.strategy,
+        vol_threshold=args.vol,
         cooldown_mins=args.cooldown,
         force=args.force,
         dry_run=args.dry_run,

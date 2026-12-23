@@ -112,7 +112,7 @@ def _parallel_oracle_json(prompt: str, wait_cap: float = 12.0) -> tuple[dict | N
     return None, ""
 
 
-def _save_oracle_meta(symbol: str, world: dict, gold_pro: dict | None):
+def _save_oracle_meta(symbol: str, world: dict, gold_pro: dict | None, mode: str = ""):
     try:
         ORACLE_META_FILE.parent.mkdir(parents=True, exist_ok=True)
         cur = {}
@@ -124,13 +124,17 @@ def _save_oracle_meta(symbol: str, world: dict, gold_pro: dict | None):
             except Exception:
                 cur = {}
         gp = gold_pro or {}
-        cur[str(symbol).upper()] = {
+        sym_u = str(symbol).upper().strip()
+        entry_meta = {
             "timestamp_th": world.get("timestamp_th", ""),
             "shocks": world.get("shocks", []),
             "session": gp.get("session", ""),
             "gold_triggers": list(gp.get("pro_triggers", [])) + list(gp.get("smc_signals", [])),
             "usd_red_news": gp.get("usd_red_news", []),
         }
+        if mode:
+            cur[f"{str(mode).lower().strip()}:{sym_u}"] = entry_meta
+        cur[sym_u] = entry_meta
         ORACLE_META_FILE.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass

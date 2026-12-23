@@ -664,22 +664,22 @@ def _automatic_live_result(pending: Dict[str, Any], df: Any) -> Optional[Dict[st
         high = float(candle["high"])
         low = float(candle["low"])
         if scenario == "up":
-            if high >= target_price:
-                outcome = "success"
-                return_pct = (target_price - entry_price) / entry_price * 100
-                break
             if low <= stop_loss:
                 outcome = "failure"
                 return_pct = (stop_loss - entry_price) / entry_price * 100
                 break
-        elif scenario == "down":
-            if low <= target_price:
+            if high >= target_price:
                 outcome = "success"
-                return_pct = (entry_price - target_price) / entry_price * 100
+                return_pct = (target_price - entry_price) / entry_price * 100
                 break
+        elif scenario == "down":
             if high >= stop_loss:
                 outcome = "failure"
                 return_pct = (entry_price - stop_loss) / entry_price * 100
+                break
+            if low <= target_price:
+                outcome = "success"
+                return_pct = (entry_price - target_price) / entry_price * 100
                 break
         else:
             outcome = "no_trade"

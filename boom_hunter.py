@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V15.4 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
+"""V15.5 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
 import argparse
 import csv
 import json
@@ -288,11 +288,21 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     from engine.macro_radar import get_world_snapshot
     from engine.oracle_debate import _parallel_oracle_json, _save_oracle_meta
     from engine.cause_effect_memory import recall_relevant_lessons
-    from helper.risk_guard import compute_market_regime, get_htf_trend_state
+    from helper.risk_guard import check_daily_loss_only, check_portfolio_cap, compute_market_regime, get_htf_trend_state
 
     print("=" * 68, flush=True)
-    print(f"💥 [V15.4 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
+    print(f"💥 [V15.5 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
     print("=" * 68, flush=True)
+
+    if not force:
+        ok_cap, cap_msg = check_portfolio_cap()
+        if not ok_cap:
+            print(f"⏸️ [MACRO BOOM] ข้าม: {cap_msg}", flush=True)
+            return
+        ok_dl, dl_msg = check_daily_loss_only()
+        if not ok_dl:
+            print(f"🛑 [MACRO BOOM] ข้าม: {dl_msg}", flush=True)
+            return
 
     if not force and has_open_boom_trade(symbol):
         print(f"⏸️ [MACRO BOOM] มีไม้ {symbol} สถานะ PENDING ค้างอยู่แล้ว -> รอ Trailing Stop ปิดไม้ก่อน", flush=True)
@@ -356,7 +366,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
             side = "UP" if htf_dir == "UP" else "DOWN"
             macro_eval["reasons"] = macro_eval["reasons"] or [f"FORCED_TEST (HTF:{htf_dir})"]
 
-    _save_oracle_meta(symbol, world, gold_pro)
+    _save_oracle_meta(symbol, world, gold_pro, mode="macro_boom")
     memory_txt = recall_relevant_lessons(symbol, limit=5)
     prompt = (
         "You are the Chief Macro Boom Risk Judge for XAUUSD (1H Trailing Stop Trend-Following).\n"
@@ -408,7 +418,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     dir_icon = "🚀 BUY (ขาขึ้น)" if side == "UP" else "🩸 SELL (ขาลง)"
 
     caption = (
-        f"💥 MACRO BOOM HUNTER (V15.4) — รอบใหญ่มาแล้ว!\n"
+        f"💥 MACRO BOOM HUNTER (V15.5) — รอบใหญ่มาแล้ว!\n"
         f"🔖 รหัส: {ref_id}\n"
         f"🥇 สินทรัพย์: {symbol} ({interval}) | {dir_icon}\n"
         f"🌍 ปัจจัยโลก ({factors} ข้อ | คะแนน {score}):\n"
@@ -450,7 +460,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="V15.4 Macro Boom Hunter")
+    p = argparse.ArgumentParser(description="V15.5 Macro Boom Hunter")
     p.add_argument("-s", "--symbol", default="XAUUSD")
     p.add_argument("--interval", default="1h")
     p.add_argument("--cooldown", type=int, default=360)

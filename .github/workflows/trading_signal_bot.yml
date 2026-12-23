@@ -1,10 +1,10 @@
-name: 1. Trading Signal Bot (Mode A Gold 15m + BTC 15m)
+name: 1. Trading Signal Bot (V15.5 Gold Mode A 15m)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "🎯 โหมดสแกน 15m (Default: AUTO_PRO = ทอง Mode A + BTC)"
+        description: "🎯 โหมดสแกน 15m (Default: AUTO_PRO = ทอง Mode A เท่านั้น | พัก BTC Scalp ที่ติดลบ -16R)"
         type: choice
         required: false
         default: "AUTO_PRO"
@@ -33,7 +33,7 @@ on:
           - "30m"
           - "1h"
       extra_symbols:
-        description: "🪙 เหรียญคริปโตเสริม (ปล่อยว่าง = XAUUSD + BTCUSDT | เช่น SOLUSDT)"
+        description: "🪙 เหรียญคริปโต (ใช้เฉพาะเมื่อเลือก CRYPTO_ONLY ด้วยมือ)"
         type: string
         required: false
         default: ""
@@ -43,7 +43,7 @@ on:
         required: false
         default: false
       dry_run:
-        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram)"
+        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram / ไม่ลง CSV)"
         type: boolean
         required: false
         default: false
@@ -73,7 +73,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run Mode A Gold (15m) & Crypto Scalp (15m)
+      - name: Run V15.5 Gold Mode A (15m)
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -96,6 +96,7 @@ jobs:
           GOLD_FEE_PCT: "0.04"
           PAPER_FEE_PCT: "0.10"
           MAX_OPEN_PER_SYMBOL: "1"
+          MAX_PORTFOLIO_OPEN: "2"
           VETO_ADX_MIN: "24.0"
           VETO_ADX_MIN_GOLD_15M: "12.0"
           VETO_RSI_LOW: "34.0"
@@ -133,19 +134,14 @@ jobs:
           if [ -n "$EXTRA" ]; then CRYPTO_SYMS="BTCUSDT $EXTRA"; fi
 
           case "$MODE" in
-            AUTO_PRO|all|both)
-              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
-              python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
-              ;;
-            GOLD_ONLY|GOLD_PRO|hybrid|gold)
+            AUTO_PRO|GOLD_ONLY|GOLD_PRO|hybrid|gold|all|both)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG
               ;;
             CRYPTO_ONLY|CRYPTO_SCALP|scalp)
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG
               ;;
             *)
-              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
-              python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
+              python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG
               ;;
           esac
 
@@ -156,7 +152,7 @@ jobs:
           git add charts/ 2>/dev/null || true
           git add -f lessons/ cache/boom_state.json cache/crypto_boom_state.json cache/trailing_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V15.2 signals, charts & oracle memory"
+            git commit -m "chore(bot): update V15.5 signals, charts & state"
             for i in 1 2 3; do
               git pull --rebase origin main && git push origin main && break
               sleep 3

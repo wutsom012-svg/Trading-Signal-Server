@@ -2,6 +2,9 @@ import requests
 import pandas as pd
 import numpy as np
 import yfinance as yf
+from datetime import datetime, timezone, timedelta
+
+TH_TZ = timezone(timedelta(hours=7))
 
 
 class Config:
@@ -36,11 +39,17 @@ def fetch(endpoint, params=None):
     return data
 
 
-def _to_bangkok_dt(series: pd.Series, unit=None) -> pd.Series:
+def _to_utc_dt(series: pd.Series, unit=None) -> pd.Series:
     dt = pd.to_datetime(series, unit=unit, utc=True) if unit else pd.to_datetime(series)
     if dt.dt.tz is None:
         dt = dt.dt.tz_localize("UTC")
-    return dt.dt.tz_convert("Asia/Bangkok").dt.tz_localize(None)
+    else:
+        dt = dt.dt.tz_convert("UTC")
+    return dt
+
+
+def _to_bangkok_dt(series: pd.Series, unit=None) -> pd.Series:
+    return _to_utc_dt(series, unit=unit).dt.tz_convert("Asia/Bangkok").dt.tz_localize(None)
 
 
 def _finalize_ohlcv_df(df: pd.DataFrame, limit=None) -> pd.DataFrame:
@@ -65,6 +74,7 @@ def _finalize_ohlcv_df(df: pd.DataFrame, limit=None) -> pd.DataFrame:
 
 
 def _get_yahoo_candles(symbol, interval, limit):
+    """Fetch Yahoo candles, resample strictly in UTC (fixes 4H boundary drift), then convert to Asia/Bangkok."""
     ticker = _resolve_yahoo_ticker(symbol)
     tf = str(interval or "15m").lower().strip()
 
@@ -96,14 +106,39 @@ def _get_yahoo_candles(symbol, interval, limit):
     df = df.reset_index()
     time_col = "Datetime" if "Datetime" in df.columns else ("Date" if "Date" in df.columns else df.columns[0])
     df.rename(columns={time_col: "time"}, inplace=True)
-    df["time"] = _to_bangkok_dt(df["time"])
+    df["time"] = _to_utc_dt(df["time"])
 
     if resample_rule:
         df = df.set_index("time").resample(resample_rule).agg({
             "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"
         }).dropna().reset_index()
 
+    df["time"] = df["time"].dt.tz_convert("Asia/Bangkok").dt.tz_localize(None)
     return _finalize_ohlcv_df(df, limit=limit)
+
+
+def _fetch_okx_spot_candles(symbol: str, base_tf: str, limit: int) -> pd.DataFrame:
+    bar_map = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "1d": "1D"}
+    bar = bar_map.get(base_tf.lower(), "15m")
+    sym_u = str(symbol or "BTCUSDT").upper().strip()
+    inst = f"{sym_u[:-4]}-USDT" if sym_u.endswith("USDT") else sym_u
+    r = requests.get(
+        "https://www.okx.com/api/v5/market/candles",
+        params={"instId": inst, "bar": bar, "limit": str(min(max(int(limit), 50), 300))},
+        timeout=12,
+    )
+    payload = r.json()
+    if payload.get("code") != "0" or not payload.get("data"):
+        raise Exception(f"OKX fallback failed for {inst} ({bar}): {payload.get('msg')}")
+    rows = []
+    for c in reversed(payload["data"]):
+        dt_utc = pd.to_datetime(int(c[0]), unit="ms", utc=True)
+        rows.append({
+            "time": dt_utc,
+            "open": float(c[1]), "high": float(c[2]), "low": float(c[3]),
+            "close": float(c[4]), "volume": float(c[5]),
+        })
+    return pd.DataFrame(rows)
 
 
 def get_candles(interval=None, limit=None, start_time=None, end_time=None):
@@ -124,24 +159,29 @@ def get_candles(interval=None, limit=None, start_time=None, end_time=None):
     if lim and not (start_time and end_time):
         params["limit"] = min(1000, lim * mult)
 
-    data = fetch("/api/v3/klines", params)
-    df = pd.DataFrame(
-        data,
-        columns=[
-            "time", "open", "high", "low", "close", "volume",
-            "close_time", "quote_volume", "trades",
-            "taker_base", "taker_quote", "ignore",
-        ],
-    )
-    df["time"] = _to_bangkok_dt(df["time"].astype(np.int64), unit="ms")
-    for col in ["open", "high", "low", "close", "volume"]:
-        df[col] = df[col].astype(float)
+    try:
+        data = fetch("/api/v3/klines", params)
+        df = pd.DataFrame(
+            data,
+            columns=[
+                "time", "open", "high", "low", "close", "volume",
+                "close_time", "quote_volume", "trades",
+                "taker_base", "taker_quote", "ignore",
+            ],
+        )
+        df["time"] = _to_utc_dt(df["time"].astype(np.int64), unit="ms")
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+    except Exception as bin_exc:
+        print(f"⚠️ [Binance Vision] {Config.SYMBOL} ({base_tf}) failed ({bin_exc}) -> OKX fallback")
+        df = _fetch_okx_spot_candles(Config.SYMBOL, base_tf, lim * mult)
 
     if resample_rule:
         df = df.set_index("time").resample(resample_rule).agg({
             "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"
         }).dropna().reset_index()
 
+    df["time"] = df["time"].dt.tz_convert("Asia/Bangkok").dt.tz_localize(None)
     return _finalize_ohlcv_df(df, limit=lim)
 
 
