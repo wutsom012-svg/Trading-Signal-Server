@@ -666,7 +666,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         future_bars = eval_df[eval_df["time"] >= start_time]
 
         row_mode = str(row.get("mode", "")).lower().strip()
-        is_boom_mode = row_mode == "macro_boom"
+        is_boom_mode = row_mode in {"macro_boom", "crypto_boom"}
         is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F"}
         be_ratio = 0.80 if is_gold_sym else 0.55
         be_trigger_price = entry + (tp - entry) * be_ratio
@@ -828,7 +828,8 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     _boom_cid = (_env_b.get('BOOM_CHAT_ID') or '').strip()
                     _boom_tok = (_env_b.get('BOOM_BOT_TOKEN') or _env_b.get('TELEGRAM_BOT_TOKEN') or '').strip()
                     if _boom_cid and _boom_tok:
-                        send_feedback_telegram('💥 [MACRO BOOM CLOSED]\n' + msg, chart_full, _boom_tok, _boom_cid)
+                        _b_tag = '⚡ [CRYPTO SQUEEZE/SWEEP CLOSED]' if row_mode == 'crypto_boom' else '💥 [MACRO BOOM CLOSED]'
+                        send_feedback_telegram(_b_tag + '\n' + msg, chart_full, _boom_tok, _boom_cid)
 
     if new_closed_count > 0:
         df.to_csv(INDEX_CSV, index=False)
