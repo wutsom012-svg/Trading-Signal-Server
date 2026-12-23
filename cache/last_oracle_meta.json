@@ -1,0 +1,32 @@
+{
+  "crypto_boom:BTCUSDT": {
+    "timestamp_th": "2026-12-23 20:49:46 TH",
+    "shocks": [
+      "Vol ระเบิดขาลง 5.09x >= 3.2x (แท่งแดง -0.88% หลุด EMA20)",
+      "Funding สูง (+0.0100%) -> แรงเท Long Flush"
+    ],
+    "session": "SQUEEZE_V3.2",
+    "gold_triggers": [
+      "SQUEEZE_DOWN_VOL5.09X"
+    ],
+    "usd_red_news": [
+      "UAE investor exits 49% WLFI stake ahead of US probes: Report",
+      "Ethereum devs back PQ Orbit for post-quantum consensus upgrade"
+    ]
+  },
+  "BTCUSDT": {
+    "timestamp_th": "2026-12-23 20:49:46 TH",
+    "shocks": [
+      "Vol ระเบิดขาลง 5.09x >= 3.2x (แท่งแดง -0.88% หลุด EMA20)",
+      "Funding สูง (+0.0100%) -> แรงเท Long Flush"
+    ],
+    "session": "SQUEEZE_V3.2",
+    "gold_triggers": [
+      "SQUEEZE_DOWN_VOL5.09X"
+    ],
+    "usd_red_news": [
+      "UAE investor exits 49% WLFI stake ahead of US probes: Report",
+      "Ethereum devs back PQ Orbit for post-quantum consensus upgrade"
+    ]
+  }
+}
