@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V15.5 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
+"""V15.6 Macro Boom Hunter: Parallel leg for XAUUSD (1h) waiting for high-impact Macro Shocks + Trailing Stop."""
 import argparse
 import csv
 import json
@@ -291,7 +291,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     from helper.risk_guard import check_daily_loss_only, check_portfolio_cap, compute_market_regime, get_htf_trend_state
 
     print("=" * 68, flush=True)
-    print(f"💥 [V15.5 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
+    print(f"💥 [V15.6 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
     print("=" * 68, flush=True)
 
     if not force:
@@ -418,7 +418,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     dir_icon = "🚀 BUY (ขาขึ้น)" if side == "UP" else "🩸 SELL (ขาลง)"
 
     caption = (
-        f"💥 MACRO BOOM HUNTER (V15.5) — รอบใหญ่มาแล้ว!\n"
+        f"💥 MACRO BOOM HUNTER (V15.6) — รอบใหญ่มาแล้ว!\n"
         f"🔖 รหัส: {ref_id}\n"
         f"🥇 สินทรัพย์: {symbol} ({interval}) | {dir_icon}\n"
         f"🌍 ปัจจัยโลก ({factors} ข้อ | คะแนน {score}):\n"
@@ -449,7 +449,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
         sl=sl,
         conf=conf,
         rr=5.0,
-        model_name=winner_mdl or "macro_boom_v154",
+        model_name=winner_mdl or "macro_boom_v156",
         chart_rel=str(chart_path.relative_to(BASE_DIR)),
     )
     send_boom_telegram(caption, chart_path)
@@ -460,7 +460,7 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="V15.5 Macro Boom Hunter")
+    p = argparse.ArgumentParser(description="V15.6 Macro Boom Hunter")
     p.add_argument("-s", "--symbol", default="XAUUSD")
     p.add_argument("--interval", default="1h")
     p.add_argument("--cooldown", type=int, default=360)

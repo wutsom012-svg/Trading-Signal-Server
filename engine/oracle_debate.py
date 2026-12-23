@@ -145,10 +145,11 @@ def build_oracle_context(
     interval: str,
     regime: dict | None = None,
     gold_pro: dict | None = None,
+    mode: str = "",
 ) -> str:
     world = get_world_snapshot(use_cache=True)
     memory_txt = recall_relevant_lessons(symbol, limit=6)
-    _save_oracle_meta(symbol, world, gold_pro)
+    _save_oracle_meta(symbol, world, gold_pro, mode=mode)
 
     prompt = (
         "You are a Hedge Fund Research Team (Bull Analyst + Bear Analyst + Chief Risk Judge).\n"

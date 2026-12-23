@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V15.5 Crypto Squeeze Ignition Hunter (Verified BTCUSDT 15m):
+"""V15.6 Crypto Squeeze Ignition Hunter (Verified BTCUSDT 15m):
 - Backtest Verified (91d): BTCUSDT SQUEEZE_V3.2 (Vol >= 3.2x) + Fixed TP 3.0R (+5.13R | H1 +0.37R / H2 +4.77R)
 - SOLUSDT removed (0.834 correlation + negative expectancy)
 - LIQUIDITY_SWEEP disabled by default (-40.26R BTC / -70.20R SOL)
@@ -187,26 +187,6 @@ def detect_squeeze_v32(df: pd.DataFrame, futures: dict, vol_threshold: float = 3
             "meta": meta,
         }
 
-    # Extreme Live-bar early catch (Vol >= 4.2x & body >= 0.90% + Funding filter)
-    l_c = float(live["close"])
-    if live_v_x >= max(4.2, vol_threshold + 1.0) and abs(live_body_pct) >= 0.90:
-        l_side = "UP" if live_body_pct > 0 else "DOWN"
-        if (l_side == "UP" and l_c > c_ema20 and fr < 0.00030) or (l_side == "DOWN" and l_c < c_ema20 and fr > -0.00025):
-            sl_dist = min(max(c_atr * 1.35, l_c * 0.0065), l_c * 0.0145)
-            return {
-                "matched": True,
-                "formula": "SQUEEZE_V3.2",
-                "trigger": f"LIVE_ROCKET_{l_side}_VOL{live_v_x}X",
-                "side": l_side,
-                "entry": _round_px(l_c),
-                "sl_dist": sl_dist,
-                "fixed_rr": 3.0,
-                "reasons": [
-                    f"จรวดกลางแท่ง! Live Vol {live_v_x}x | แท่งพุ่ง {live_body_pct:+.2f}%",
-                    f"Funding: {fr*100:+.4f}% ({futures.get('crowding', 'N/A')})",
-                ],
-                "meta": meta,
-            }
 
     return {"matched": False, "meta": meta}
 
@@ -294,7 +274,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
     from helper.risk_guard import check_daily_loss_only, check_portfolio_cap
 
     print("=" * 68, flush=True)
-    print(f"⚡ [V15.5 BTC SQUEEZE V3.2 HUNTER] {symbols} ({interval}) | Vol>={vol_threshold}x | Fixed TP 3.0R | CD:{cooldown_mins}m", flush=True)
+    print(f"⚡ [V15.6 BTC SQUEEZE V3.2 HUNTER] {symbols} ({interval}) | Vol>={vol_threshold}x | Fixed TP 3.0R | CD:{cooldown_mins}m", flush=True)
     print("=" * 68, flush=True)
 
     if not force:
@@ -421,7 +401,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
         summary_th = verdict.get("oracle_summary_th") or "วอลุ่มระเบิด >= 3.2x + Futures สอดคล้อง ถือจบ Fixed TP 3.0R ไม่บังทุนเร็ว"
 
         caption = (
-            f"⚡ BTC SQUEEZE V3.2 HUNTER (V15.5)\n"
+            f"⚡ BTC SQUEEZE V3.2 HUNTER (V15.6)\n"
             f"🔖 รหัส: {ref_id}\n"
             f"🪙 คู่เทรด: {symbol} ({interval}) | {dir_icon}\n"
             f"🧪 สูตร: 🚀 Squeeze Ignition Vol >= {vol_threshold}x (ผ่าน Backtest บวกทั้ง 2 ครึ่ง)\n"
@@ -451,7 +431,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
             sl=sl,
             conf=conf,
             rr=fixed_rr,
-            model_name=winner_mdl or "squeeze_v32_v155",
+            model_name=winner_mdl or "squeeze_v32_v156",
             chart_rel=str(chart_path.relative_to(BASE_DIR)),
         )
         send_boom_telegram(caption, chart_path)
@@ -462,7 +442,7 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="V15.5 BTC Squeeze V3.2 Hunter")
+    p = argparse.ArgumentParser(description="V15.6 BTC Squeeze V3.2 Hunter")
     p.add_argument("-s", "--symbols", nargs="+", default=["BTCUSDT"])
     p.add_argument("--interval", default="15m")
     p.add_argument("--vol", type=float, default=3.2)

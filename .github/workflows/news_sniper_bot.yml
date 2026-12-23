@@ -1,15 +1,23 @@
-name: 3. Breaking News & Macro Event Sniper
+name: 3. Breaking News & Macro Event Radar (V15.6 Alert-Only)
 
 on:
   workflow_dispatch:
     inputs:
+      action_mode:
+        description: "🛡️ โหมดการทำงาน (Default: ALERT_ONLY แจ้งเตือนข่าวแรง ไม่เปิดไม้แข่งสูตรหลัก)"
+        type: choice
+        required: false
+        default: "ALERT_ONLY"
+        options:
+          - "ALERT_ONLY"
+          - "TRADE_SNIPER"
       symbols:
         description: "📰 สินทรัพย์ที่เฝ้าข่าวแรง (Default: XAUUSD BTCUSDT)"
         type: string
         required: false
         default: "XAUUSD BTCUSDT"
       interval:
-        description: "⏱️ กรอบเวลาวิเคราะห์หลังข่าวออก (Default: 1h)"
+        description: "⏱️ กรอบเวลาวิเคราะห์ (ใช้เฉพาะเมื่อเลือก TRADE_SNIPER)"
         type: choice
         required: false
         default: "1h"
@@ -17,12 +25,12 @@ on:
           - "1h"
           - "15m"
       force_run:
-        description: "⚡ บังคับวิเคราะห์ทันที"
+        description: "⚡ บังคับเช็กข่าวล่าสุดทันที"
         type: boolean
         required: false
         default: false
       dry_run:
-        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram)"
+        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram / ไม่ลง CSV)"
         type: boolean
         required: false
         default: false
@@ -52,7 +60,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run Breaking News Sniper
+      - name: Run V15.6 Breaking News Radar
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -72,28 +80,33 @@ jobs:
           PORTFOLIO_USDT: "100"
           GOLD_FEE_PCT: "0.04"
           PAPER_FEE_PCT: "0.10"
+          MAX_PORTFOLIO_OPEN: "2"
+          MAX_DAILY_LOSS_PCT: "5.0"
         run: |
+          ACT="${{ inputs.action_mode || 'ALERT_ONLY' }}"
           SYMS="${{ inputs.symbols || 'XAUUSD BTCUSDT' }}"
           TF="${{ inputs.interval || '1h' }}"
           FORCE_FLAG=""
           DRY_FLAG=""
+          TRADE_FLAG=""
           if [ "${{ inputs.force_run || 'false' }}" = "true" ]; then FORCE_FLAG="--force"; fi
           if [ "${{ inputs.dry_run || 'false' }}" = "true" ]; then DRY_FLAG="--dry-run"; fi
+          if [ "$ACT" = "TRADE_SNIPER" ]; then TRADE_FLAG="--trade"; fi
 
-          python news_watcher.py -s $SYMS --interval "$TF" --mode once $FORCE_FLAG $DRY_FLAG
+          python news_watcher.py -s $SYMS --interval "$TF" --cooldown 180 --mode once $TRADE_FLAG $FORCE_FLAG $DRY_FLAG
 
-      - name: Commit Charts, State & Memory (Safe Rebase)
+      - name: Commit News Cache & State (Safe Rebase)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add charts/ 2>/dev/null || true
-          git add -f lessons/ cache/boom_state.json cache/crypto_boom_state.json cache/trailing_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
+          git add -f cache/seen_news_ids.json cache/news_state.json cache/last_oracle_meta.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V15.2 signals, charts & oracle memory"
+            git commit -m "chore(news): update V15.6 news radar state"
             for i in 1 2 3; do
               git pull --rebase origin main && git push origin main && break
               sleep 3
             done
           else
-            echo "ℹ️ ไม่มีไฟล์สถานะใหม่ต้อง Commit"
+            echo "ℹ️ ไม่มีไฟล์สถานะข่าวใหม่ต้อง Commit"
           fi

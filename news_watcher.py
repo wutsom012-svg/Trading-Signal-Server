@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""V15.4 Breaking News & Macro Event Sniper (ForexFactory + Asset-Specific RSS + Risk Guard + Oracle Injection)."""
+"""V15.6 Breaking News & Macro Event Radar:
+- Default mode: ALERT_ONLY (notifies Telegram with 180m cooldown, zero un-backtested trades polluting the $100 portfolio).
+- Optional --trade mode: executes via main.py strictly guarded by Portfolio Cap (2), Daily MaxDrawdown (-5%), Open Position & Circuit Breaker.
+"""
 import argparse
 import hashlib
 import json
@@ -9,19 +12,22 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import requests
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
 CACHE_FILE = BASE_DIR / "cache" / "seen_news_ids.json"
+NEWS_STATE_FILE = BASE_DIR / "cache" / "news_state.json"
+TH_TZ = timezone(timedelta(hours=7))
 
+# Pure macro/catalyst keywords (asset names like gold/xau/btc removed to prevent double-counting)
 HIGH_WORDS = [
     "fed", "fomc", "cpi", "nfp", "ppi", "gdp", "powell", "rate cut", "rate hike",
     "etf", "sec", "hack", "exploit", "bankrupt", "tariff", "war", "sanction",
     "recession", "inflation", "liquidation", "short squeeze", "squeeze",
-    "quantum", "anthropic", "openai", "nvidia", "gold", "xau", "oil", "opec", "trump",
+    "quantum", "anthropic", "openai", "nvidia", "opec", "emergency",
 ]
 
 GOLD_RSS_FEEDS = [
@@ -32,7 +38,7 @@ GOLD_RSS_FEEDS = [
 CRYPTO_RSS_FEEDS = [
     ("CoinTelegraph", "https://cointelegraph.com/rss"),
     ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
-    ("GoogleNews-Crypto", "https://news.google.com/rss/search?q=Bitcoin+OR+Solana+OR+crypto+OR+short+squeeze+OR+quantum+OR+Anthropic+OR+SEC+OR+ETF+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("GoogleNews-Crypto", "https://news.google.com/rss/search?q=Bitcoin+OR+crypto+OR+short+squeeze+OR+quantum+OR+Anthropic+OR+SEC+OR+ETF+when:1d&hl=en-US&gl=US&ceid=US:en"),
 ]
 
 
@@ -49,6 +55,57 @@ def load_env_file() -> dict:
             if v and not env_vars.get(k):
                 env_vars[k] = v
     return env_vars
+
+
+def load_news_state() -> dict:
+    if NEWS_STATE_FILE.exists():
+        try:
+            d = json.loads(NEWS_STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                d.setdefault("last_sent_ts", {})
+                return d
+        except Exception:
+            pass
+    return {"last_sent_ts": {}}
+
+
+def save_news_state(state: dict):
+    NEWS_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    NEWS_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def send_news_alert_telegram(symbol: str, hot_items: list[dict]) -> bool:
+    env = load_env_file()
+    token = (env.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (env.get("TELEGRAM_CHAT_ID") or "").strip()
+    if not token or not chat_id:
+        print("⚠️ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID")
+        return False
+
+    now_th = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M TH")
+    lines = [
+        f"📰 BREAKING MACRO / NEWS RADAR (V15.6 ALERT-ONLY)",
+        f"🎯 สินทรัพย์ที่เกี่ยวข้อง: {symbol} | ⏰ {now_th}",
+        "━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for n in hot_items[:5]:
+        lines.append(f"• [{n.get('source', 'News')} | Score {n.get('score', 0):.0f}] {n.get('title', '')}")
+    lines.append("━━━━━━━━━━━━━━━━━━━━")
+    lines.append("🛡️ โหมด Alert-Only: แจ้งเตือนเพื่อระวังความผันผวน (ไม่เปิดไม้แข่งกับสูตรที่ผ่าน Backtest)")
+    text = "\n".join(lines)[:4000]
+
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            data={"chat_id": chat_id, "text": text},
+            timeout=15,
+        )
+        ok = r.status_code == 200
+        print(f"📨 [NEWS ALERT {symbol}] ส่งเข้า Telegram: {'สำเร็จ' if ok else f'ล้มเหลว HTTP {r.status_code}'}")
+        return ok
+    except Exception as e:
+        print(f"⚠️ [NEWS ALERT {symbol}] ส่ง Telegram ไม่สำเร็จ: {e}")
+        return False
 
 
 def detect_real_keys(explicit_key: str | None = None):
@@ -93,11 +150,11 @@ def _fetch_news_items(symbol: str, max_results: int = 8) -> list[dict]:
                 try:
                     ev_dt = datetime.fromisoformat(str(ev.get("date", "")).replace("Z", "+00:00"))
                     diff_m = (ev_dt - now_utc).total_seconds() / 60.0
-                    if -90 <= diff_m <= 90:
+                    if -60 <= diff_m <= 60:
                         title = f"USD High Impact: {ev.get('title')} ({diff_m:+.0f}m)"
                         if title not in seen_titles:
                             seen_titles.add(title)
-                            items.append({"title": title, "source": "ForexFactory", "score": 24.0})
+                            items.append({"title": title, "source": "ForexFactory", "score": 26.0})
                 except Exception:
                     pass
     except Exception:
@@ -117,7 +174,8 @@ def _fetch_news_items(symbol: str, max_results: int = 8) -> list[dict]:
                 seen_titles.add(title)
                 low = title.lower()
                 hits = sum(1 for w in HIGH_WORDS if re.search(rf"\b{re.escape(w)}\b", low))
-                sym_hit = 1 if (base_kw in low or (is_gold and "xau" in low) or (base_kw == "btc" and "bitcoin" in low) or (base_kw == "sol" and "solana" in low)) else 0
+                sym_hit = 1 if (base_kw in low or (is_gold and "xau" in low) or (base_kw == "btc" and "bitcoin" in low)) else 0
+                # Requires >= 2 catalyst hits OR (1 catalyst hit + asset mention) to exceed threshold cleanly
                 score = float(hits * 9 + sym_hit * 6)
                 items.append({"title": title, "source": src, "score": score})
         except Exception:
@@ -141,7 +199,7 @@ def save_seen(seen_set: set):
     CACHE_FILE.write_text(json.dumps(list(seen_set)[-500:], ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str, hot_items: list[dict]):
+def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str, hot_items: list[dict]) -> bool:
     t_start = time.time()
     news_lines = "\n".join(
         f"- [{n.get('source', 'News')} | Score {n.get('score', 0):.0f}] {n.get('title', '')}"
@@ -150,11 +208,11 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
     oracle_ctx = ""
     try:
         from engine.oracle_debate import build_oracle_context
-        oracle_ctx = build_oracle_context(symbol, args.interval)
+        oracle_ctx = build_oracle_context(symbol, args.interval, mode="news")
     except Exception:
         oracle_ctx = ""
     combined_ctx = (
-        f"=== V15.4 BREAKING NEWS CATALYST ({symbol}) ===\n"
+        f"=== V15.6 BREAKING NEWS CATALYST ({symbol}) ===\n"
         f"{news_lines or '(Triggered via --force)'}\n\n"
         f"{oracle_ctx}"
     ).strip()
@@ -173,7 +231,7 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
         "--higher-timeframes", *args.higher_tf,
         "--preprocessors", "fibonacci", "price_change", "market_context",
         "--inference-skill", args.skill,
-        "--prompt-files", "prompts/news_swing_trading.txt",
+        "--prompt-files", "prompts/gold_mode_a.txt",
         "--iterations", "1",
         "--confidence-threshold", str(args.conf),
         "--gain-ratio-threshold", str(args.gain),
@@ -184,7 +242,7 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
     if args.dry_run:
         cmd.append("--dry-run")
 
-    print(f"📰 [NEWS {args.interval} | {active_provider.upper()} | {active_model}] กำลังวิเคราะห์ข่าว + กราฟ...")
+    print(f"📰 [NEWS TRADE {args.interval} | {active_provider.upper()} | {active_model}] กำลังวิเคราะห์ข่าว + กราฟ...")
     proc = subprocess.run(cmd, cwd=str(BASE_DIR), env=env, capture_output=True, text=True)
     out_txt = proc.stdout or ""
     if out_txt:
@@ -198,12 +256,13 @@ def invoke_news_trade(args, symbol: str, active_provider: str, active_model: str
     elif sent:
         from helper.chart_archiver import archive_chart
         archive_chart("news", symbol, args.interval, min_mtime=t_start)
+    return sent
 
 
 def main():
-    from helper.risk_guard import check_circuit_breaker, check_open_position
+    from helper.risk_guard import check_circuit_breaker, check_daily_loss_only, check_open_position, check_portfolio_cap
 
-    parser = argparse.ArgumentParser(description="Engine 2: V15.4 Breaking News & Macro Watcher")
+    parser = argparse.ArgumentParser(description="Engine 2: V15.6 Breaking News & Macro Radar")
     parser.add_argument("-s", "--symbols", nargs="+", default=["XAUUSD", "BTCUSDT"])
     parser.add_argument("--interval", default="1h", choices=["15m", "30m", "1h", "2h", "4h", "1d"])
     parser.add_argument("--higher-tf", nargs="+", default=["4h", "1d"])
@@ -211,10 +270,12 @@ def main():
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--skill", default="market_structure", choices=["market_structure", "risk_first", "sniper_momentum", "default"])
-    parser.add_argument("--min-news-score", type=float, default=18.0)
-    parser.add_argument("--conf", type=float, default=0.62)
+    parser.add_argument("--min-news-score", type=float, default=22.0)
+    parser.add_argument("--cooldown", type=int, default=180)
+    parser.add_argument("--conf", type=float, default=0.65)
     parser.add_argument("--gain", type=float, default=1.00)
     parser.add_argument("--quant", action="store_true")
+    parser.add_argument("--trade", action="store_true", help="เปิดการออกสัญญาณเทรด (Default คือ Alert-Only)")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mode", choices=["once", "loop"], default="once")
     parser.add_argument("--sleep", type=int, default=300)
@@ -224,17 +285,33 @@ def main():
     active_provider, active_key, active_model, reason = resolve_provider_and_model(args.provider, args.model, args.api_key)
     masked_key = f"{active_key[:6]}...{active_key[-4:]}" if len(active_key) > 10 else "ไม่พบคีย์"
     seen_ids = load_seen()
+    n_state = load_news_state()
+    run_mode_lbl = "TRADE_SNIPER (Guarded)" if args.trade else "ALERT_ONLY (ไม่เปิดไม้แข่งสูตรหลัก)"
 
     print("=" * 72)
-    print(f"📰 [MODE 2: V15.4 NEWS SNIPER {args.interval}] สินทรัพย์: {args.symbols}")
-    print(f"🔑 API ระบบ : {active_provider.upper()} ({masked_key}) -> {reason}")
-    print(f"🤖 โมเดลหลัก : {active_model}")
+    print(f"📰 [V15.6 NEWS RADAR | {run_mode_lbl}] สินทรัพย์: {args.symbols} | Score>={args.min_news_score} | CD:{args.cooldown}m")
+    if args.trade:
+        print(f"🔑 API ระบบ : {active_provider.upper()} ({masked_key}) -> {reason} | โมเดล: {active_model}")
     print("=" * 72)
 
     while True:
         for sym in args.symbols:
             try:
-                if not args.force:
+                last_ts = float((n_state.get("last_sent_ts") or {}).get(sym, 0.0))
+                elapsed_m = (time.time() - last_ts) / 60.0
+                if not args.force and last_ts > 0 and elapsed_m < args.cooldown:
+                    print(f"⏳ [NEWS {sym}] ติด Cooldown ({elapsed_m:.0f}/{args.cooldown}m) -> ข้าม")
+                    continue
+
+                if args.trade and not args.force:
+                    ok_cap, cap_msg = check_portfolio_cap()
+                    if not ok_cap:
+                        print(f"⏸️ [NEWS {sym}] ข้าม: {cap_msg}")
+                        continue
+                    ok_dl, dl_msg = check_daily_loss_only()
+                    if not ok_dl:
+                        print(f"🛑 [NEWS {sym}] ข้าม: {dl_msg}")
+                        continue
                     ok_open, open_msg = check_open_position(sym)
                     if not ok_open:
                         print(f"⏸️ [NEWS {sym}] ข้าม: {open_msg}")
@@ -256,18 +333,27 @@ def main():
                 if not args.dry_run:
                     save_seen(seen_ids)
 
-                if fresh_hot:
-                    print(f"\n🔥 [NEWS {sym}] พบข่าวแรง {len(fresh_hot)} รายการ:")
-                    for n in fresh_hot[:5]:
+                payload_items = fresh_hot if fresh_hot else (results[:4] if args.force else [])
+                if payload_items:
+                    print(f"\n🔥 [NEWS {sym}] พบข่าวสำคัญ {len(payload_items)} รายการ:")
+                    for n in payload_items[:5]:
                         print(f"   • (Score {n['score']:.1f}) [{n['source']}] {n['title']}")
-                    invoke_news_trade(args, sym, active_provider, active_model, fresh_hot)
-                elif args.force:
-                    print(f"\n⚡ [NEWS {sym}] บังคับรันวิเคราะห์ข่าวล่าสุดทันที (--force)")
-                    invoke_news_trade(args, sym, active_provider, active_model, results[:4])
+
+                    fired = False
+                    if args.trade:
+                        fired = invoke_news_trade(args, sym, active_provider, active_model, payload_items)
+                    elif args.dry_run:
+                        print(f"🧪 [DRY RUN | ALERT_ONLY] แสดงข่าวด้านบน (ไม่ส่ง Telegram / ไม่นับ Cooldown)")
+                    else:
+                        fired = send_news_alert_telegram(sym, payload_items)
+
+                    if fired and not args.dry_run:
+                        n_state.setdefault("last_sent_ts", {})[sym] = time.time()
+                        save_news_state(n_state)
                 else:
                     top_title = results[0]["title"] if results else "ไม่มีข่าวใหม่"
                     top_score = results[0]["score"] if results else 0.0
-                    print(f"😴 [NEWS {sym}] ยังไม่มีข่าวแรงใหม่ (สูงสุด Score {top_score:.1f}: {top_title[:65]}...)")
+                    print(f"😴 [NEWS {sym}] ยังไม่มีข่าวแรงใหม่ (สูงสุด Score {top_score:.1f} < {args.min_news_score}: {top_title[:65]}...)")
             except Exception as e:
                 print(f"⚠️ Error ({sym}): {e}")
 

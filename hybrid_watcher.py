@@ -190,7 +190,7 @@ def main():
                     oracle_ctx = ""
                     try:
                         from engine.oracle_debate import build_oracle_context
-                        oracle_ctx = build_oracle_context(sym, args.interval, info.get("regime"), gold_pro=info.get("gold_pro"))
+                        oracle_ctx = build_oracle_context(sym, args.interval, info.get("regime"), gold_pro=info.get("gold_pro"), mode="hybrid")
                         print("🔮 [V14 Gold Pro Oracle] แนบ Macro + Session/Judas/ORB + Debate + Memory สำเร็จ", flush=True)
                     except Exception as _oe:
                         print(f"⚠️ [V14 Oracle] ข้ามชั้น Macro ชั่วคราว: {_oe}", flush=True)
@@ -202,6 +202,7 @@ def main():
                         "--higher-timeframes", *args.higher_tf,
                         "--preprocessors", "fibonacci", "price_change", "market_context",
                         "--inference-skill", args.skill,
+                        "--prompt-files", "prompts/gold_mode_a.txt",
                         "--iterations", "1",
                         "--confidence-threshold", str(args.conf),
                         "--gain-ratio-threshold", str(args.gain),

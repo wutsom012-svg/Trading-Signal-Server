@@ -1,3 +1,4 @@
+import math
 import os
 import json
 from datetime import datetime, timezone, timedelta
@@ -43,6 +44,12 @@ def _env_int(key: str, default: int) -> int:
         return int(float(_load_env().get(key, default)))
     except (TypeError, ValueError):
         return default
+
+
+def _round_outward(price: float, away_up: bool, decimals: int = 2) -> float:
+    """Round SL/TP outward from entry so post-round distance never dips below floor (fixes 0.2499% < 0.25%)."""
+    scale = 10 ** decimals
+    return (math.ceil(price * scale) / scale) if away_up else (math.floor(price * scale) / scale)
 
 
 def is_gold_symbol(symbol: str) -> bool:
@@ -543,12 +550,12 @@ def post_ai_veto(
             if side == "down" and entry <= regime["bb_lower"] * 0.999:
                 reasons.append("VETO2_STRETCHED_BELOW_BB_LOWER")
 
-        # [V14.4 MODE A AUTO-CALIBRATE] ทอง 15m ล็อกระยะ SL = 2.0 ATR & TP = 2.0 ATR (RR 1.00) ตรงสูตรแชมป์
+        # [V15.6 MODE A AUTO-CALIBRATE] ทอง 15m ล็อก SL/TP = 2.0 ATR และปัดเศษออกด้านนอกไม่ให้หลุด 0.25%
         if rules.get("is_gold_mode_a") and not reasons:
             mode_a_sl_pct = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules["sl_atr_mult"], 3))
             mode_a_tp_pct = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules["tp_atr_mult"], 3))
-            sl = round(entry * (1.0 - mode_a_sl_pct / 100.0), 2) if side == "up" else round(entry * (1.0 + mode_a_sl_pct / 100.0), 2)
-            tp = round(entry * (1.0 + mode_a_tp_pct / 100.0), 2) if side == "up" else round(entry * (1.0 - mode_a_tp_pct / 100.0), 2)
+            sl = _round_outward(entry * (1.0 - mode_a_sl_pct / 100.0), away_up=False) if side == "up" else _round_outward(entry * (1.0 + mode_a_sl_pct / 100.0), away_up=True)
+            tp = _round_outward(entry * (1.0 + mode_a_tp_pct / 100.0), away_up=True) if side == "up" else _round_outward(entry * (1.0 - mode_a_tp_pct / 100.0), away_up=False)
             res["stop_loss"] = sl
             res["target_price"] = tp
             sl_dist_pct = abs(entry - sl) / entry * 100.0
@@ -556,14 +563,14 @@ def post_ai_veto(
             rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 1.0
             res["rr"] = round(rr, 2)
 
-        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + sl_atr_mult * ATR) + Auto-Snap เบาๆ
+        # Veto 3: Anti-Noise SL Floor (Lab Green Zone + sl_atr_mult * ATR) + Outward Auto-Snap
         min_sl_required = max(rules["sl_min_pct"], round(regime["atr_pct"] * rules.get("sl_atr_mult", 1.2), 3))
-        if 0 < sl_dist_pct < min_sl_required and sl_dist_pct >= (min_sl_required * 0.80):
-            sl = round(entry * (1.0 - min_sl_required / 100.0), 2) if side == "up" else round(entry * (1.0 + min_sl_required / 100.0), 2)
+        if 0 < sl_dist_pct < (min_sl_required - 1e-4) and sl_dist_pct >= (min_sl_required * 0.80):
+            sl = _round_outward(entry * (1.0 - min_sl_required / 100.0), away_up=False) if side == "up" else _round_outward(entry * (1.0 + min_sl_required / 100.0), away_up=True)
             res["stop_loss"] = sl
             sl_dist_pct = abs(entry - sl) / entry * 100.0
             rr = (tp_dist_pct / sl_dist_pct) if sl_dist_pct > 0 else 0.0
-        if sl_dist_pct < min_sl_required:
+        if sl_dist_pct < (min_sl_required - 1e-4):
             reasons.append(f"VETO3_TIGHT_SL ({sl_dist_pct:.2f}% < floor {min_sl_required:.2f}%)")
 
         # Veto 4: Economics (RR & Fee Coverage) + Auto-Snap TP

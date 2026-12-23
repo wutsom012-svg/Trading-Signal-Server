@@ -16,6 +16,7 @@ for target in \
   cache/boom_state.json \
   cache/crypto_boom_state.json \
   cache/trailing_state.json \
+  cache/news_state.json \
   cache/risk_guard_state.json \
   cache/seen_news_ids.json \
   cache/pending_live_signals.json \

@@ -242,7 +242,7 @@ def _stamp_outcome_on_chart(chart_path: Path, outcome: str, pnl_pct: float, hit_
         img = Image.open(chart_path).convert("RGB")
         draw = ImageDraw.Draw(img)
         w, _ = img.size
-        badge_bg = (22, 163, 74) if outcome == "WIN" else ((37, 99, 235) if outcome == "BE" else (220, 38, 38))
+        badge_bg = (22, 163, 74) if outcome == "WIN" else ((37, 99, 235) if outcome == "BE" else ((100, 116, 139) if outcome == "TIMEOUT" else (220, 38, 38)))
         label = f" {outcome} ({pnl_pct:+.2f}%) @ {hit_time} "
         box_w = min(w - 16, max(250, len(label) * 7))
         draw.rectangle([w - box_w - 8, 6, w - 8, 30], fill=badge_bg)
@@ -533,6 +533,7 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
         wins_n = int((closed_df["status"].astype(str).str.upper() == "WIN").sum())
         losses_n = int((closed_df["status"].astype(str).str.upper() == "LOSS").sum())
         be_n = int((all_done_df["status"].astype(str).str.upper() == "BE").sum())
+        to_n = int((all_done_df["status"].astype(str).str.upper() == "TIMEOUT").sum())
         total_n = wins_n + losses_n
         wr = (wins_n / total_n * 100.0) if total_n > 0 else 0.0
         total_fee = float(pd.to_numeric(all_done_df["fee_usd"], errors="coerce").fillna(0).sum())
@@ -567,7 +568,7 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             "============================================================",
             f"TRADING BOT V2 AI REVIEW REPORT (Updated: {now_str})",
             "============================================================",
-            f"Total Closed Trades : {total_n + be_n} (WIN: {wins_n} | LOSS: {losses_n} | BE: {be_n} | Win Rate: {wr:.1f}%)",
+            f"Total Closed Trades : {total_n + be_n + to_n} (WIN: {wins_n} | LOSS: {losses_n} | BE: {be_n} | TO: {to_n} | Win Rate: {wr:.1f}%)",
             f"Paper Portfolio     : ${start_balance:.2f} -> ${current_balance:.2f} ({net_usd:+.2f}$ / {net_pct:+.2f}%)",
             f"Total Fees Paid     : -${total_fee:.2f}",
             f"QuantStats Metrics  : Profit Factor {profit_factor} | Payoff {payoff_ratio} | MaxDD {max_dd_pct}% | Half-Kelly {half_kelly_pct}%",
@@ -604,10 +605,11 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
                 mw = int((sub["status"].astype(str).str.upper() == "WIN").sum())
                 ml = int((sub["status"].astype(str).str.upper() == "LOSS").sum())
                 mb = int((sub["status"].astype(str).str.upper() == "BE").sum())
+                mto = int((sub["status"].astype(str).str.upper() == "TIMEOUT").sum())
                 mwl = mw + ml
                 mwr = (mw / mwl * 100.0) if mwl > 0 else 0.0
                 mpnl = float(pd.to_numeric(sub["pnl_usd"], errors="coerce").fillna(0).sum())
-                lines.append(f"  {str(m_name):12s}: {mw}W / {ml}L / {mb}BE (WR: {mwr:.1f}%) | Net PnL: {mpnl:+.2f}$")
+                lines.append(f"  {str(m_name):12s}: {mw}W / {ml}L / {mb}BE / {mto}TO (WR: {mwr:.1f}%) | Net PnL: {mpnl:+.2f}$")
         else:
             lines.append("  (No closed trades yet)")
 
@@ -871,50 +873,6 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
             if trailing_state.get(ref_id) != new_tr:
                 trailing_state[ref_id] = new_tr
                 trailing_dirty = True
-        else:
-            for _, bar in future_bars.iterrows():
-                high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
-                if side == "up":
-                    if high_p >= tp_55_price:
-                        hit_55_zone = True
-                    if low_p <= active_sl:
-                        outcome = "BE" if reached_be_zone else "LOSS"
-                        pnl_pct = ((active_sl - entry) / entry) * 100.0
-                        hit_time = b_time
-                        break
-                    if high_p >= tp:
-                        outcome, pnl_pct, hit_time = "WIN", ((tp - entry) / entry) * 100.0, b_time
-                        break
-                    if not reached_be_zone and high_p >= be_trigger_price:
-                        reached_be_zone = True
-                        active_sl = be_sl_price
-                elif side == "down":
-                    if low_p <= tp_55_price:
-                        hit_55_zone = True
-                    if high_p >= active_sl:
-                        outcome = "BE" if reached_be_zone else "LOSS"
-                        pnl_pct = ((entry - active_sl) / entry) * 100.0
-                        hit_time = b_time
-                        break
-                    if low_p <= tp:
-                        outcome, pnl_pct, hit_time = "WIN", ((entry - tp) / entry) * 100.0, b_time
-                        break
-                    if not reached_be_zone and low_p <= be_trigger_price:
-                        reached_be_zone = True
-                        active_sl = be_sl_price
-            if outcome:
-                if ref_id in trailing_state:
-                    del trailing_state[ref_id]
-                    trailing_dirty = True
-            elif reached_be_zone or hit_55_zone:
-                new_tr = {
-                    "active_sl": round(active_sl, 6),
-                    "reached_be_zone": reached_be_zone,
-                    "hit_55_zone": hit_55_zone,
-                }
-                if trailing_state.get(ref_id) != new_tr:
-                    trailing_state[ref_id] = new_tr
-                    trailing_dirty = True
 
         if outcome:
             _, sym_risk_pct, sym_leverage, sym_fee_pct = _get_paper_config(sym)

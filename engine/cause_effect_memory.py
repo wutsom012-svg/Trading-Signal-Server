@@ -40,6 +40,8 @@ def record_trade_outcome(
         lesson = f"MISTAKE_WARNING: {symbol} {side.upper()} แพ้ ({pnl_usd:+.2f}$) ภายใต้ปัจจัย {macro_shocks or ['NORMAL']} — ระวังการเข้าซ้ำทรงเดิม"
     elif st == "WIN":
         lesson = f"WIN_PATTERN: {symbol} {side.upper()} ชนะ ({pnl_usd:+.2f}$) ภายใต้ปัจจัย {macro_shocks or ['NORMAL']}"
+    elif st == "TIMEOUT":
+        lesson = f"TIMEOUT_EXPIRED: {symbol} {side.upper()} หมดอายุไม้ ({pnl_usd:+.2f}$) [{note or 'TIMEOUT'}]"
     else:
         lesson = f"BE_SAVED: {symbol} {side.upper()} รอดด้วยบังทุน/Trailing Stop ({pnl_usd:+.2f}$) [{note or 'BE'}]"
 
