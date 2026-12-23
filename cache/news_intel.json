@@ -1,11 +1,6 @@
 {
-  "updated_th": "2026-12-23 20:49 TH",
+  "updated_th": "2026-12-23 21:04 TH",
   "items": [
-    {
-      "time_th": "2026-12-23 19:04 TH",
-      "source": "gold_macro",
-      "title": "Gold prices mixed as stronger dollar, Fed rate outlook weigh on bullion - Investing.com"
-    },
     {
       "time_th": "2026-12-23 19:04 TH",
       "source": "gold_macro",
@@ -140,6 +135,21 @@
       "time_th": "2026-12-23 20:49 TH",
       "source": "crypto_squeeze",
       "title": "BTC news: What Anthropic's Claude found when it examined bitcoin's quantum backup plan - CoinDesk"
+    },
+    {
+      "time_th": "2026-12-23 21:04 TH",
+      "source": "gold_macro",
+      "title": "Core PCE Price Index m/m (-35m)"
+    },
+    {
+      "time_th": "2026-12-23 21:04 TH",
+      "source": "gold_macro",
+      "title": "Final GDP q/q (-35m)"
+    },
+    {
+      "time_th": "2026-12-23 21:04 TH",
+      "source": "gold_macro",
+      "title": "Gold Holds Steady As Oil Prices Snap Five-day Rally - Nasdaq"
     }
   ]
 }
