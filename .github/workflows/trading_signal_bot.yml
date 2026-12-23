@@ -1,22 +1,19 @@
-name: Trading Signal Bot (V15 Gold Mode A + Macro Boom Hunter)
+name: 1. Trading Signal Bot (Mode A Gold 15m + BTC 15m)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "🎯 โหมดทำงาน (Default: AUTO_PRO = ทอง Mode A + Macro Boom Hunter + BTC)"
+        description: "🎯 โหมดสแกน 15m (Default: AUTO_PRO = ทอง Mode A + BTC)"
         type: choice
         required: false
         default: "AUTO_PRO"
         options:
           - "AUTO_PRO"
-          - "GOLD_PRO"
-          - "MACRO_BOOM"
-          - "CRYPTO_SCALP"
-          - "NEWS_SNIPER"
-          - "FEEDBACK_NOW"
+          - "GOLD_ONLY"
+          - "CRYPTO_ONLY"
       gold_strategy:
-        description: "🥇 สูตรทองขาหลัก XAUUSD (Default: MODE_A_DIP_15M แชมป์ Backtest +8.44R)"
+        description: "🥇 สูตรทอง XAUUSD (Default: MODE_A_DIP_15M แชมป์ Backtest +8.44R)"
         type: choice
         required: false
         default: "MODE_A_DIP_15M"
@@ -27,7 +24,7 @@ on:
           - "SESSION_ORB_NY"
           - "ASIAN_JUDAS_SWEEP"
       gold_interval:
-        description: "⏱️ กรอบเวลาทองขาหลัก XAUUSD (Default: 15m สำหรับโหมด A)"
+        description: "⏱️ กรอบเวลาทอง XAUUSD (Default: 15m)"
         type: choice
         required: false
         default: "15m"
@@ -41,18 +38,18 @@ on:
         required: false
         default: ""
       force_run:
-        description: "⚡ บังคับวิเคราะห์ทันที (ข้าม Cooldown/ทริกเกอร์ เพื่อทดสอบ)"
+        description: "⚡ บังคับวิเคราะห์ทันที (ข้าม Cooldown/ทริกเกอร์)"
         type: boolean
         required: false
         default: false
       dry_run:
-        description: "🧪 โหมดทดสอบ (ไม่ส่งแจ้งเตือนเข้า Telegram)"
+        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram)"
         type: boolean
         required: false
         default: false
 
 concurrency:
-  group: trading-signal-bot-main
+  group: trading-signal-15m
   cancel-in-progress: false
 
 jobs:
@@ -76,7 +73,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
 
-      - name: Run V15 Mode A + Macro Boom Hunter + Crypto Pipeline
+      - name: Run Mode A Gold (15m) & Crypto Scalp (15m)
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
@@ -136,47 +133,38 @@ jobs:
           if [ -n "$EXTRA" ]; then CRYPTO_SYMS="BTCUSDT $EXTRA"; fi
 
           echo "========================================================"
-          echo "🚀 V15 MODE: $MODE | GOLD: XAUUSD ($GOLD_TF / $GOLD_STRAT) + BOOM (1h) | CRYPTO: $CRYPTO_SYMS (15m)"
+          echo "🚀 [15m BOT] MODE: $MODE | GOLD: XAUUSD ($GOLD_TF/$GOLD_STRAT) | CRYPTO: $CRYPTO_SYMS"
           echo "========================================================"
 
           case "$MODE" in
             AUTO_PRO|all|both)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
-              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
-            GOLD_PRO|hybrid|gold)
+            GOLD_ONLY|GOLD_PRO|hybrid|gold)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG
               ;;
-            MACRO_BOOM|boom)
-              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG
-              ;;
-            CRYPTO_SCALP|scalp)
+            CRYPTO_ONLY|CRYPTO_SCALP|scalp)
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG
-              ;;
-            NEWS_SNIPER|news)
-              python news_watcher.py -s XAUUSD $CRYPTO_SYMS --interval 1h --mode once $FORCE_FLAG $DRY_FLAG
-              ;;
-            FEEDBACK_NOW|feedback)
-              SEND_REPORT_TXT="true" python feedback_bot.py --mode once --summary-now
               ;;
             *)
               python hybrid_watcher.py -s XAUUSD --interval "$GOLD_TF" --strategy "$GOLD_STRAT" --gain "$GOLD_GAIN" --cooldown "$GOLD_CD" --mode once $FORCE_FLAG $DRY_FLAG || true
-              python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
               python scalp_watcher.py -s $CRYPTO_SYMS --interval 15m --mode once $FORCE_FLAG $DRY_FLAG || true
               ;;
           esac
 
-      - name: Commit Charts, State & Cause-Effect Memory
+      - name: Commit Charts, State & Memory (Safe Rebase)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add charts/ 2>/dev/null || true
           git add -f lessons/ cache/boom_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(bot): update V15 signals, macro boom & oracle memory"
-            git pull --rebase origin main || true
-            git push origin main
+            git commit -m "chore(bot): update signals, charts & memory"
+            for i in 1 2 3; do
+              git pull --rebase origin main && git push origin main && break
+              sleep 3
+            done
           else
             echo "ℹ️ ไม่มีไฟล์สถานะใหม่ต้อง Commit"
           fi

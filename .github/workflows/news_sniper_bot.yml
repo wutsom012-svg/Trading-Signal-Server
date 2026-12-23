@@ -1,0 +1,102 @@
+name: 3. Breaking News & Macro Event Sniper
+
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "📰 สินทรัพย์ที่เฝ้าข่าวแรง (Default: XAUUSD BTCUSDT)"
+        type: string
+        required: false
+        default: "XAUUSD BTCUSDT"
+      interval:
+        description: "⏱️ กรอบเวลาวิเคราะห์หลังข่าวออก (Default: 1h)"
+        type: choice
+        required: false
+        default: "1h"
+        options:
+          - "1h"
+          - "15m"
+      force_run:
+        description: "⚡ บังคับวิเคราะห์ทันที"
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: "🧪 โหมดทดสอบ (ไม่ส่ง Telegram)"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: news-sniper-radar
+  cancel-in-progress: false
+
+jobs:
+  run-news-sniper:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install -q six mplfinance matplotlib yfinance ta json_repair requests pandas numpy pillow duckdb python-dotenv
+
+      - name: Run Breaking News Sniper
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GOOGLE_API_KEYS: ${{ secrets.GOOGLE_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DEEPSEEK_API_KEYS: ${{ secrets.DEEPSEEK_API_KEYS }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BOOM_BOT_TOKEN: ${{ secrets.BOOM_BOT_TOKEN }}
+          BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
+          FEEDBACK_BOT_TOKEN: ${{ secrets.FEEDBACK_BOT_TOKEN }}
+          FEEDBACK_CHAT_ID: ${{ secrets.FEEDBACK_CHAT_ID }}
+          ROTATION_MODE: "gemini_first"
+          PORTFOLIO_USDT: "100"
+          GOLD_FEE_PCT: "0.04"
+          PAPER_FEE_PCT: "0.10"
+        run: |
+          SYMS="${{ inputs.symbols || 'XAUUSD BTCUSDT' }}"
+          TF="${{ inputs.interval || '1h' }}"
+          FORCE_FLAG=""
+          DRY_FLAG=""
+          if [ "${{ inputs.force_run || 'false' }}" = "true" ]; then FORCE_FLAG="--force"; fi
+          if [ "${{ inputs.dry_run || 'false' }}" = "true" ]; then DRY_FLAG="--dry-run"; fi
+
+          echo "========================================================"
+          echo "📰 [NEWS SNIPER] Symbols: $SYMS | TF: $TF"
+          echo "========================================================"
+          python news_watcher.py -s $SYMS --interval "$TF" --mode once $FORCE_FLAG $DRY_FLAG
+
+      - name: Commit Charts, State & Memory (Safe Rebase)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add charts/ 2>/dev/null || true
+          git add -f lessons/ cache/boom_state.json cache/cause_effect_db.jsonl cache/gold_2025_knowledge.json cache/last_oracle_meta.json cache/last_signal_meta.json cache/scalp_state.json cache/hybrid_state.json cache/risk_guard_state.json cache/seen_news_ids.json cache/pending_live_signals.json cache/trade_lessons.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(bot): update signals, charts & memory"
+            for i in 1 2 3; do
+              git pull --rebase origin main && git push origin main && break
+              sleep 3
+            done
+          else
+            echo "ℹ️ ไม่มีไฟล์สถานะใหม่ต้อง Commit"
+          fi
