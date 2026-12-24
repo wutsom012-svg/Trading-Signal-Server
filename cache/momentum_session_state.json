@@ -1,5 +1,7 @@
 {
-  "session_sent": {},
+  "session_sent": {
+    "2026-12-24:london_open": "2026-12-24 14:04 TH"
+  },
   "last_surge": {
     "BTCUSDT": {
       "bar_ts": 1798089300000,
