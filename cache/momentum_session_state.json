@@ -1,0 +1,11 @@
+{
+  "session_sent": {},
+  "last_surge": {
+    "BTCUSDT": {
+      "bar_ts": 1798089300000,
+      "sent_ts": 1798090480.4483016,
+      "side": "UP",
+      "time_th": "2026-12-24 12:34 TH"
+    }
+  }
+}
