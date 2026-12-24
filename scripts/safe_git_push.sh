@@ -22,6 +22,7 @@ for target in \
   cache/crypto_boom_state.json \
   cache/trailing_state.json \
   cache/news_intel.json \
+  cache/momentum_session_state.json \
   cache/heartbeat_state.json \
   cache/risk_guard_state.json \
   cache/pending_live_signals.json \

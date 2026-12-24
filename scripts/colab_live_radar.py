@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-Colab Live Session Radar V2.0 (Read-Only + AI Flash Veto)
-Backtest Phase 2 Winners on OKX:
-  1. PAXG-USDT 5m Pullback (Mon-Fri London/NY 14:00-02:00 TH | 4H+15m Trend | TP 1.8R | BE 1.0R | MAKER Limit Only)
-  2. BTC-USDT-SWAP 1H Pullback (24/7 | 4H Trend | TP 2.5R | BE 1.0R | Taker/Maker OK)
-- Pre-Alert before candle close + Zero-Delay Closed-Bar Trigger
-- Whipsaw / Stop-Hunt Guard
-- Optional Gemini Flash Veto (called ONLY on confirmed Python triggers, 1-3x/session)
+Colab Live Session Radar V2.2
+- Instant Bias + Waiting Price Panel + Compact iPad Split View (~46 chars)
+- Monotonic OKX Candle Guard (no REST cache flicker)
+- Prime-Time Session Badge (14:00 Lon / 19:30 Prime / 21:30 US-BTC)
+- Real-Time Momentum Surge Wake-Up (PAXG 5m Lon/NY + BTC 15m 24/7) -> alerts to open/prepare, never chases tip
+- Confirmed Trade Signals (Backtest Phase 2 Winners: PAXG 5m Maker + BTC 1H Pullback) + Optional Gemini Flash Veto
 """
 
 import argparse
@@ -36,8 +35,8 @@ REPO_OWNER = "wutsom012-svg"
 REPO_NAME = "Trading-Signal-Server"
 
 ASSETS = {
-    "PAXGUSDT": {"okx_inst": "PAXG-USDT", "mode": "PAXG_5M_MAKER (TP 1.8R | BE 1R)"},
-    "BTCUSDT": {"okx_inst": "BTC-USDT-SWAP", "mode": "BTC_1H_PULLBACK (TP 2.5R | BE 1R)"},
+    "PAXGUSDT": {"okx_inst": "PAXG-USDT", "short": "PAXG 5m (Maker)"},
+    "BTCUSDT": {"okx_inst": "BTC-USDT-SWAP", "short": "BTC 1H (Taker)"},
 }
 
 LIVE_TICKS = {}
@@ -86,8 +85,18 @@ def _resolve_env(names: tuple[str, ...]) -> str:
     return ""
 
 
+def update_candles_monotonic(store: dict, key: str, new_df: pd.DataFrame) -> bool:
+    if new_df is None or new_df.empty:
+        return False
+    old_df = store.get(key)
+    if old_df is not None and not old_df.empty:
+        if int(new_df["ts_ms"].iloc[-1]) < int(old_df["ts_ms"].iloc[-1]):
+            return False
+    store[key] = new_df
+    return True
+
+
 def is_london_ny_weekday(dt_th: datetime) -> bool:
-    """Mon-Fri London/NY session (14:00 - 01:59 TH), excluding weekend."""
     dow, hr = dt_th.weekday(), dt_th.hour
     if dow == 5 and hr >= 2:
         return False
@@ -96,6 +105,19 @@ def is_london_ny_weekday(dt_th: datetime) -> bool:
     if dow == 0 and hr < 14:
         return False
     return (hr >= 14) or (hr < 2)
+
+
+def get_session_badge(dt_th: datetime) -> str:
+    if dt_th.weekday() >= 5 and not (dt_th.weekday() == 5 and dt_th.hour < 2):
+        return "💤 วันหยุด(BTC 24/7)"
+    hm = dt_th.hour * 60 + dt_th.minute
+    if (19 * 60 + 30) <= hm <= (23 * 60 + 30):
+        return "🔥 PRIME(ทอง+BTC)"
+    if (23 * 60 + 30) < hm or hm < (1 * 60 + 30):
+        return "⚡ US-BTC Prime"
+    if (14 * 60) <= hm < (19 * 60 + 30):
+        return "🟢 London Active"
+    return "⏸️ เช้าเอเชีย(รอ14:00)"
 
 
 def send_tg_alert(text: str, enabled: bool, token: str, chat_id: str) -> bool:
@@ -118,12 +140,9 @@ def format_sizing(entry: float, sl: float, portfolio: float, risk_pct: float, le
     notional = min(risk_usd / sl_ratio, portfolio * lev_cap)
     margin = notional / max(lev_cap, 1.0)
     actual_risk = notional * sl_ratio
-    return f"Size ${notional:.1f} | Margin ${margin:.1f} | เสี่ยงจริง ~${actual_risk:.2f}"
+    return f"Size ${notional:.1f} | Margin ${margin:.1f} | เสี่ยง ~${actual_risk:.2f}"
 
 
-# ==========================================
-# AI FLASH VETO (Called ONLY on Confirmed Python Trigger)
-# ==========================================
 def ask_ai_flash_veto(sym: str, sig: dict, ev: dict, news_list: list[str], api_key: str) -> dict:
     if not api_key:
         return {"decision": "SKIP", "reason": "ไม่ได้ตั้ง GEMINI_API_KEY (ใช้กฎ Python ล้วน)"}
@@ -137,7 +156,6 @@ def ask_ai_flash_veto(sym: str, sig: dict, ev: dict, news_list: list[str], api_k
         "ให้ตัดสินใจแค่ APPROVE (ผ่าน) หรือ VETO (ห้ามเข้าเพราะขัดข่าวแรง/โครงสร้างอันตราย) "
         'ตอบเป็น JSON เท่านั้น: {"decision":"APPROVE","reason":"เหตุผลภาษาไทยสั้นๆ 1 ประโยค"}'
     )
-
     for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
@@ -162,15 +180,8 @@ def ask_ai_flash_veto(sym: str, sig: dict, ev: dict, news_list: list[str], api_k
 
 
 def fetch_readonly_context(gh_token: str, default_balance: float) -> dict:
-    ctx = {
-        "pending_count": 0,
-        "pending_refs": [],
-        "daily_pnl_usd": 0.0,
-        "balance": default_balance,
-        "red_news": [],
-        "source": "local_default",
-    }
-    headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "Colab-Live-Radar-V2"}
+    ctx = {"pending_count": 0, "pending_refs": [], "daily_pnl_usd": 0.0, "balance": default_balance, "red_news": [], "source": "Local"}
+    headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "Colab-Live-Radar-V2.2"}
     if gh_token:
         headers["Authorization"] = f"Bearer {gh_token}"
 
@@ -188,7 +199,7 @@ def fetch_readonly_context(gh_token: str, default_balance: float) -> dict:
             Path(rel_path),
         ):
             if cand.exists():
-                return cand.read_text(encoding="utf-8", errors="ignore"), "Local/Drive"
+                return cand.read_text(encoding="utf-8", errors="ignore"), "Drive"
         return "", ""
 
     csv_txt, src = _get_text("charts/chart_index.csv")
@@ -200,7 +211,7 @@ def fetch_readonly_context(gh_token: str, default_balance: float) -> dict:
                 st = df["status"].astype(str).str.upper().str.strip()
                 pend = df[st == "PENDING"]
                 ctx["pending_count"] = int(len(pend))
-                ctx["pending_refs"] = [f"{r.symbol}({r.mode})" for _, r in pend.iterrows()]
+                ctx["pending_refs"] = [f"{r.symbol}" for _, r in pend.iterrows()]
                 today_str = datetime.now(TH_TZ).strftime("%Y-%m-%d")
                 done = df[st.isin(["WIN", "LOSS", "BE", "TIMEOUT"])]
                 if not done.empty and "closed_at" in done.columns and "pnl_usd" in done.columns:
@@ -218,18 +229,14 @@ def fetch_readonly_context(gh_token: str, default_balance: float) -> dict:
         try:
             ni = json.loads(ni_txt)
             items = ni.get("items", []) if isinstance(ni, dict) else []
-            ctx["red_news"] = [f"[{str(it.get('time_th', ''))[-8:]}] {str(it.get('title', ''))[:75]}" for it in items[-4:]]
+            ctx["red_news"] = [f"[{str(it.get('time_th', ''))[-8:]}] {str(it.get('title', ''))[:40]}" for it in items[-3:]]
         except Exception:
             pass
     return ctx
 
 
 def fetch_okx_candles(inst_id: str, bar: str, limit: int = 120) -> pd.DataFrame:
-    r = requests.get(
-        f"{OKX_REST}/api/v5/market/candles",
-        params={"instId": inst_id, "bar": bar, "limit": str(limit)},
-        timeout=10,
-    )
+    r = requests.get(f"{OKX_REST}/api/v5/market/candles", params={"instId": inst_id, "bar": bar, "limit": str(limit)}, timeout=10)
     r.raise_for_status()
     rows = r.json().get("data") or []
     if not rows:
@@ -274,15 +281,34 @@ def detect_whipsaw(row: pd.Series, atr: float) -> tuple[bool, str]:
     rng_x = rng / atr
     wick_pct = ((rng - body) / rng) * 100.0
     if rng_x >= 2.5 and wick_pct >= 65.0:
-        return True, f"🚨 WHIPSAW ({rng_x:.1f}x ATR | ไส้ {wick_pct:.0f}%)"
+        return True, f"🚨 WHIPSAW {rng_x:.1f}x"
     if rng_x >= 2.2:
-        return False, f"⚠️ สวิงแรง ({rng_x:.1f}x ATR | ไส้ {wick_pct:.0f}%)"
-    return False, f"ปกติ ({rng_x:.1f}x ATR)"
+        return False, f"⚠️ สวิงแรง {rng_x:.1f}x"
+    return False, f"ปกติ {rng_x:.1f}x"
 
 
-# ==========================================
-# EVALUATOR 1: PAXG-USDT 5m Pullback (Maker Limit Only | Mon-Fri Lon/NY)
-# ==========================================
+def detect_momentum_surge(df: pd.DataFrame, htf4h: str, tf_label: str) -> dict | None:
+    if df is None or len(df) < 30:
+        return None
+    d = add_indicators(df)
+    c = d.iloc[-2]
+    avg_vol = max(float(d.iloc[-22:-2]["volume"].mean()), 1e-9)
+    vol_x = float(c["volume"]) / avg_vol
+    atr = max(float(c["atr14"]), 1e-9)
+    o, h, l, cl = float(c["open"]), float(c["high"]), float(c["low"]), float(c["close"])
+    rng = max(h - l, 1e-9)
+    body_atr = abs(cl - o) / atr
+    body_pct = ((cl - o) / max(o, 1e-9)) * 100.0
+    close_pos = (cl - l) / rng
+    if body_atr < 1.5 or vol_x < 2.2:
+        return None
+    if cl > o and close_pos >= 0.70 and htf4h == "UP":
+        return {"side": "UP", "tf": tf_label, "bar_ts": int(c["ts_ms"]), "ema20": _round_px(float(c["ema20"])), "vol_x": round(vol_x, 2), "body_atr": round(body_atr, 2), "body_pct": round(body_pct, 2)}
+    if cl < o and close_pos <= 0.30 and htf4h == "DOWN":
+        return {"side": "DOWN", "tf": tf_label, "bar_ts": int(c["ts_ms"]), "ema20": _round_px(float(c["ema20"])), "vol_x": round(vol_x, 2), "body_atr": round(body_atr, 2), "body_pct": round(body_pct, 2)}
+    return None
+
+
 def evaluate_paxg_5m_maker(df_5m: pd.DataFrame, df_15m: pd.DataFrame, df_4h: pd.DataFrame, sec_to_5m: int, live_px: float | None, now_th: datetime):
     d5 = add_indicators(df_5m)
     d15 = add_indicators(df_15m)
@@ -301,61 +327,60 @@ def evaluate_paxg_5m_maker(df_5m: pd.DataFrame, df_15m: pd.DataFrame, df_4h: pd.
 
     whip_flag, whip_txt = detect_whipsaw(live, float(closed["atr14"]))
     cur_px = _round_px(float(live["close"]))
+    l_e20, l_e50 = float(live["ema20"]), float(live["ema50"])
 
     c_o, c_h, c_l, c_c = float(closed["open"]), float(closed["high"]), float(closed["low"]), float(closed["close"])
     c_e20, c_e50 = float(closed["ema20"]), float(closed["ema50"])
     c_adx, c_atr = float(closed["adx14"]), float(closed["atr14"])
     sl_d = max(c_c * 0.0022, c_atr * 2.0)
 
+    dist_pct = ((l_e20 - cur_px) / max(cur_px, 1e-9)) * 100.0
+    if htf4h == "UP" and htf15m == "UP" and l_e20 > l_e50:
+        bias_txt = "🟢 โฟกัส BUY (4H+15m ขึ้น)"
+        plan_txt = f"🎯 รอย่อแตะ {_round_px(l_e20)} ({dist_pct:+.2f}%)"
+    elif htf4h == "DOWN" and htf15m == "DOWN" and l_e20 < l_e50:
+        bias_txt = "🔴 โฟกัส SELL (4H+15m ลง)"
+        plan_txt = f"🎯 รอเด้งแตะ {_round_px(l_e20)} ({dist_pct:+.2f}%)"
+    else:
+        bias_txt = "🟡 เทรนด์ขัดกัน (ห้ามกด)"
+        plan_txt = f"⛔ รอ 4H({htf4h}) ตรง 15m({htf15m})"
+
+    if not in_session:
+        plan_txt = "⏸️ พักรอตลาด Lon/NY 14:00 น."
+
+    momentum = detect_momentum_surge(df_5m, htf4h, "5m") if in_session else None
+
     confirmed = None
     if in_session and c_adx >= 15.0 and htf4h == htf15m:
-        entry = _round_px(c_c)  # ตั้ง Limit (Post-Only) ที่ราคาปิดแท่ง 5m
+        entry = _round_px(c_c)
         if htf4h == "UP" and c_e20 > c_e50 and c_c < c_o and c_l <= c_e20 and c_c > c_e50:
             sl = _round_outward(entry - sl_d, away_up=False, decimals=2)
             tp = _round_outward(entry + sl_d * 1.8, away_up=True, decimals=2)
-            confirmed = {
-                "side": "UP", "tf": "5m", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 1.8,
-                "order_type": "LIMIT (MAKER 0.04% Post-Only — ห้ามกด Market)",
-                "reason": f"PAXG 5m Pullback | 4H+15m UP + ย่อแตะ EMA20 ไม่หลุด EMA50 (ADX {c_adx:.1f} | BE 1.0R)",
-            }
+            confirmed = {"side": "UP", "tf": "5m", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 1.8, "order_type": "LIMIT (MAKER 0.04% Post-Only — ห้ามกด Market)", "reason": f"PAXG 5m Pullback | 4H+15m UP + ย่อแตะ EMA20 (ADX {c_adx:.1f} | BE 1.0R)"}
+            plan_txt = f"🔥 ตั้ง Limit BUY @ {entry}"
         elif htf4h == "DOWN" and c_e20 < c_e50 and c_c > c_o and c_h >= c_e20 and c_c < c_e50:
             sl = _round_outward(entry + sl_d, away_up=True, decimals=2)
             tp = _round_outward(entry - sl_d * 1.8, away_up=False, decimals=2)
-            confirmed = {
-                "side": "DOWN", "tf": "5m", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 1.8,
-                "order_type": "LIMIT (MAKER 0.04% Post-Only — ห้ามกด Market)",
-                "reason": f"PAXG 5m Pullback | 4H+15m DOWN + เด้งแตะ EMA20 ไม่ทะลุ EMA50 (ADX {c_adx:.1f} | BE 1.0R)",
-            }
+            confirmed = {"side": "DOWN", "tf": "5m", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 1.8, "order_type": "LIMIT (MAKER 0.04% Post-Only — ห้ามกด Market)", "reason": f"PAXG 5m Pullback | 4H+15m DOWN + เด้งแตะ EMA20 (ADX {c_adx:.1f} | BE 1.0R)"}
+            plan_txt = f"🔥 ตั้ง Limit SELL @ {entry}"
 
     pre_alert = None
     if in_session and sec_to_5m <= 45 and float(live["adx14"]) >= 15.0 and htf4h == htf15m and not whip_flag:
         l_o, l_h, l_l, l_c = float(live["open"]), float(live["high"]), float(live["low"]), float(live["close"])
-        l_e20, l_e50 = float(live["ema20"]), float(live["ema50"])
         if htf4h == "UP" and l_e20 > l_e50 and l_c < l_o and l_l <= l_e20 and l_c > l_e50:
-            pre_alert = {"side": "UP", "tf": "5m", "bar_ts": int(live["ts_ms"]), "note": f"เตรียมตั้ง Limit Buy ~{cur_px} (ปิดแท่ง 5m ใน {sec_to_5m} วิ)"}
+            pre_alert = {"side": "UP", "tf": "5m", "bar_ts": int(live["ts_ms"]), "note": f"เตรียม Limit BUY ~{cur_px} ({sec_to_5m}วิ)"}
         elif htf4h == "DOWN" and l_e20 < l_e50 and l_c > l_o and l_h >= l_e20 and l_c < l_e50:
-            pre_alert = {"side": "DOWN", "tf": "5m", "bar_ts": int(live["ts_ms"]), "note": f"เตรียมตั้ง Limit Sell ~{cur_px} (ปิดแท่ง 5m ใน {sec_to_5m} วิ)"}
+            pre_alert = {"side": "DOWN", "tf": "5m", "bar_ts": int(live["ts_ms"]), "note": f"เตรียม Limit SELL ~{cur_px} ({sec_to_5m}วิ)"}
 
-    sess_lbl = "🟢 Lon/NY Active" if in_session else "⏸️ นอกเวลา Lon/NY (14:00-02:00)"
     return {
-        "price": cur_px,
-        "ema20": _round_px(float(live["ema20"])),
-        "ema50": _round_px(float(live["ema50"])),
-        "htf": f"4H {htf4h} | 15m {htf15m}",
-        "adx": round(c_adx, 1),
-        "rsi": round(float(live["rsi14"]), 1),
-        "meta": f"{sess_lbl} | SL {sl_d/max(cur_px,1e-9)*100:.2f}% | Maker Only",
-        "whipsaw": whip_txt,
-        "whip_flag": whip_flag,
-        "pre_alert": pre_alert,
-        "confirmed": confirmed,
+        "price": cur_px, "ema20": _round_px(l_e20), "ema50": _round_px(l_e50),
+        "htf": f"4H:{htf4h} 15m:{htf15m}", "adx": round(c_adx, 1), "rsi": round(float(live["rsi14"]), 1),
+        "bias": bias_txt, "plan": plan_txt, "whipsaw": whip_txt, "whip_flag": whip_flag,
+        "momentum": momentum, "pre_alert": pre_alert, "confirmed": confirmed,
     }
 
 
-# ==========================================
-# EVALUATOR 2: BTC-USDT-SWAP 1H Pullback (4H Trend | TP 2.5R | BE 1.0R)
-# ==========================================
-def evaluate_btc_1h_pullback(df_1h: pd.DataFrame, df_4h: pd.DataFrame, sec_to_1h: int, live_px: float | None):
+def evaluate_btc_1h_pullback(df_1h: pd.DataFrame, df_4h: pd.DataFrame, df_15m: pd.DataFrame | None, sec_to_1h: int, live_px: float | None):
     d1 = add_indicators(df_1h)
     d4 = add_indicators(df_4h)
     htf4h = "UP" if float(d4.iloc[-2]["ema20"]) > float(d4.iloc[-2]["ema50"]) else "DOWN"
@@ -369,11 +394,25 @@ def evaluate_btc_1h_pullback(df_1h: pd.DataFrame, df_4h: pd.DataFrame, sec_to_1h
 
     whip_flag, whip_txt = detect_whipsaw(live, float(closed["atr14"]))
     cur_px = _round_px(float(live["close"]))
+    l_e20, l_e50 = float(live["ema20"]), float(live["ema50"])
 
     c_o, c_h, c_l, c_c = float(closed["open"]), float(closed["high"]), float(closed["low"]), float(closed["close"])
     c_e20, c_e50 = float(closed["ema20"]), float(closed["ema50"])
     c_adx, c_atr = float(closed["adx14"]), float(closed["atr14"])
     sl_d = max(c_c * 0.0090, c_atr * 2.0)
+
+    dist_pct = ((l_e20 - cur_px) / max(cur_px, 1e-9)) * 100.0
+    if htf4h == "UP" and l_e20 > l_e50:
+        bias_txt = "🟢 โฟกัส BUY (4H+1H ขึ้น)"
+        plan_txt = f"🎯 รอย่อแตะ {_round_px(l_e20)} ({dist_pct:+.2f}%)"
+    elif htf4h == "DOWN" and l_e20 < l_e50:
+        bias_txt = "🔴 โฟกัส SELL (4H+1H ลง)"
+        plan_txt = f"🎯 รอเด้งแตะ {_round_px(l_e20)} ({dist_pct:+.2f}%)"
+    else:
+        bias_txt = "🟡 เทรนด์ขัดกัน (ห้ามกด)"
+        plan_txt = f"⛔ รอ 1H เรียงตรง 4H({htf4h})"
+
+    momentum = detect_momentum_surge(df_15m, htf4h, "15m") if df_15m is not None else None
 
     confirmed = None
     if c_adx >= 15.0:
@@ -381,41 +420,27 @@ def evaluate_btc_1h_pullback(df_1h: pd.DataFrame, df_4h: pd.DataFrame, sec_to_1h
         if htf4h == "UP" and c_e20 > c_e50 and c_c < c_o and c_l <= c_e20 and c_c > c_e50:
             sl = _round_px(entry - sl_d)
             tp = _round_px(entry + sl_d * 2.5)
-            confirmed = {
-                "side": "UP", "tf": "1H", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 2.5,
-                "order_type": "MARKET / LIMIT OK (Fee_R 0.06R)",
-                "reason": f"BTC 1H Pullback | 4H UP + ย่อแตะ EMA20 ไม่หลุด EMA50 (ADX {c_adx:.1f} | BE 1.0R)",
-            }
+            confirmed = {"side": "UP", "tf": "1H", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 2.5, "order_type": "MARKET / LIMIT OK (Fee_R 0.06R)", "reason": f"BTC 1H Pullback | 4H UP + ย่อแตะ EMA20 (ADX {c_adx:.1f} | BE 1.0R)"}
+            plan_txt = f"🔥 เข้า LONG @ {entry}"
         elif htf4h == "DOWN" and c_e20 < c_e50 and c_c > c_o and c_h >= c_e20 and c_c < c_e50:
             sl = _round_px(entry + sl_d)
             tp = _round_px(entry - sl_d * 2.5)
-            confirmed = {
-                "side": "DOWN", "tf": "1H", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 2.5,
-                "order_type": "MARKET / LIMIT OK (Fee_R 0.06R)",
-                "reason": f"BTC 1H Pullback | 4H DOWN + เด้งแตะ EMA20 ไม่ทะลุ EMA50 (ADX {c_adx:.1f} | BE 1.0R)",
-            }
+            confirmed = {"side": "DOWN", "tf": "1H", "bar_ts": int(closed["ts_ms"]), "entry": entry, "sl": sl, "tp": tp, "rr": 2.5, "order_type": "MARKET / LIMIT OK (Fee_R 0.06R)", "reason": f"BTC 1H Pullback | 4H DOWN + เด้งแตะ EMA20 (ADX {c_adx:.1f} | BE 1.0R)"}
+            plan_txt = f"🔥 เข้า SHORT @ {entry}"
 
     pre_alert = None
     if sec_to_1h <= 120 and float(live["adx14"]) >= 15.0 and not whip_flag:
         l_o, l_h, l_l, l_c = float(live["open"]), float(live["high"]), float(live["low"]), float(live["close"])
-        l_e20, l_e50 = float(live["ema20"]), float(live["ema50"])
         if htf4h == "UP" and l_e20 > l_e50 and l_c < l_o and l_l <= l_e20 and l_c > l_e50:
-            pre_alert = {"side": "UP", "tf": "1H", "bar_ts": int(live["ts_ms"]), "note": f"BTC 1H ใกล้ครบสูตร Long (ปิดแท่งใน {sec_to_1h} วิ)"}
+            pre_alert = {"side": "UP", "tf": "1H", "bar_ts": int(live["ts_ms"]), "note": f"ใกล้ครบสูตร LONG ({sec_to_1h}วิ)"}
         elif htf4h == "DOWN" and l_e20 < l_e50 and l_c > l_o and l_h >= l_e20 and l_c < l_e50:
-            pre_alert = {"side": "DOWN", "tf": "1H", "bar_ts": int(live["ts_ms"]), "note": f"BTC 1H ใกล้ครบสูตร Short (ปิดแท่งใน {sec_to_1h} วิ)"}
+            pre_alert = {"side": "DOWN", "tf": "1H", "bar_ts": int(live["ts_ms"]), "note": f"ใกล้ครบสูตร SHORT ({sec_to_1h}วิ)"}
 
     return {
-        "price": cur_px,
-        "ema20": _round_px(float(live["ema20"])),
-        "ema50": _round_px(float(live["ema50"])),
-        "htf": f"4H {htf4h}",
-        "adx": round(c_adx, 1),
-        "rsi": round(float(live["rsi14"]), 1),
-        "meta": f"24/7 Active | SL {sl_d/max(cur_px,1e-9)*100:.2f}% | Taker OK",
-        "whipsaw": whip_txt,
-        "whip_flag": whip_flag,
-        "pre_alert": pre_alert,
-        "confirmed": confirmed,
+        "price": cur_px, "ema20": _round_px(l_e20), "ema50": _round_px(l_e50),
+        "htf": f"4H:{htf4h}", "adx": round(c_adx, 1), "rsi": round(float(live["rsi14"]), 1),
+        "bias": bias_txt, "plan": plan_txt, "whipsaw": whip_txt, "whip_flag": whip_flag,
+        "momentum": momentum, "pre_alert": pre_alert, "confirmed": confirmed,
     }
 
 
@@ -452,13 +477,7 @@ def start_ws_thread():
                     WS_STATUS["connected"] = False
                     WS_STATUS["errors"] += 1
 
-                ws_app = websocket.WebSocketApp(
-                    OKX_WS_PUBLIC,
-                    on_open=on_open,
-                    on_message=on_message,
-                    on_error=on_error,
-                    on_close=on_close,
-                )
+                ws_app = websocket.WebSocketApp(OKX_WS_PUBLIC, on_open=on_open, on_message=on_message, on_error=on_error, on_close=on_close)
                 ws_app.run_forever(ping_interval=20, ping_timeout=10)
             except Exception:
                 WS_STATUS["connected"] = False
@@ -471,7 +490,7 @@ def start_ws_thread():
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description="Colab Live Session Radar V2.0 (PAXG 5m Maker + BTC 1H Pullback + AI Flash Veto)")
+    p = argparse.ArgumentParser(description="Colab Live Radar V2.2 (Instant Bias + Momentum Wake-Up + Compact iPad Layout)")
     p.add_argument("--minutes", type=int, default=120, help="Session duration in minutes")
     p.add_argument("--refresh", type=int, default=3, help="Dashboard refresh interval in seconds")
     p.add_argument("--portfolio", type=float, default=100.0, help="Reference portfolio USDT")
@@ -488,9 +507,7 @@ def main():
     gh_token = _resolve_env(("GH_TOKEN", "GITHUB_TOKEN"))
     gemini_key = "" if args.no_ai_veto else _resolve_env(("GEMINI_API_KEY", "GOOGLE_API_KEY"))
     tg_token = _resolve_env(("BOOM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"))
-    tg_chat = _resolve_env(
-        ("BOOM_CHAT_ID", "TELEGRAM_CHAT_ID") if args.target == "MACRO" else ("TELEGRAM_CHAT_ID", "BOOM_CHAT_ID")
-    )
+    tg_chat = _resolve_env(("BOOM_CHAT_ID", "TELEGRAM_CHAT_ID") if args.target == "MACRO" else ("TELEGRAM_CHAT_ID", "BOOM_CHAT_ID"))
 
     STOP_EVENT.clear()
     start_ws_thread()
@@ -507,6 +524,7 @@ def main():
     candles = {}
     sent_pre_keys = set()
     sent_conf_keys = set()
+    sent_mom_keys = set()
     ai_verdicts = {}
     event_log = []
 
@@ -517,31 +535,31 @@ def main():
             b5 = int(now_ts // 300)
             sec_into_5m = int(now_ts % 300)
             sec_to_5m = 300 - sec_into_5m
-
             b1h = int(now_ts // 3600)
             sec_into_1h = int(now_ts % 3600)
             sec_to_1h = 3600 - sec_into_1h
 
             if (b5 != last_5m_bucket and sec_into_5m >= 2) or (now_ts - last_5m_sync >= 12) or "PAXG_5m" not in candles:
                 try:
-                    candles["PAXG_5m"] = fetch_okx_candles("PAXG-USDT", "5m", 120)
-                    candles["BTC_1h"] = fetch_okx_candles("BTC-USDT-SWAP", "1H", 120)
+                    update_candles_monotonic(candles, "PAXG_5m", fetch_okx_candles("PAXG-USDT", "5m", 120))
+                    update_candles_monotonic(candles, "BTC_15m", fetch_okx_candles("BTC-USDT-SWAP", "15m", 80))
+                    update_candles_monotonic(candles, "BTC_1h", fetch_okx_candles("BTC-USDT-SWAP", "1H", 120))
                     last_5m_sync = now_ts
                     if sec_into_5m >= 2:
                         last_5m_bucket = b5
                 except Exception as e:
-                    event_log.append(f"[{now_dt.strftime('%H:%M:%S')}] ⚠️ OKX REST: {str(e)[:55]}")
+                    event_log.append(f"[{now_dt.strftime('%H:%M')}] ⚠️ REST: {str(e)[:30]}")
 
             if (b1h != last_1h_bucket and sec_into_1h >= 3) or (now_ts - last_htf_sync >= 180) or "PAXG_4h" not in candles:
                 try:
-                    candles["PAXG_15m"] = fetch_okx_candles("PAXG-USDT", "15m", 100)
-                    candles["PAXG_4h"] = fetch_okx_candles("PAXG-USDT", "4H", 100)
-                    candles["BTC_4h"] = fetch_okx_candles("BTC-USDT-SWAP", "4H", 100)
+                    update_candles_monotonic(candles, "PAXG_15m", fetch_okx_candles("PAXG-USDT", "15m", 100))
+                    update_candles_monotonic(candles, "PAXG_4h", fetch_okx_candles("PAXG-USDT", "4H", 100))
+                    update_candles_monotonic(candles, "BTC_4h", fetch_okx_candles("BTC-USDT-SWAP", "4H", 100))
                     last_htf_sync = now_ts
                     if sec_into_1h >= 3:
                         last_1h_bucket = b1h
                 except Exception as e:
-                    event_log.append(f"[{now_dt.strftime('%H:%M:%S')}] ⚠️ OKX HTF: {str(e)[:55]}")
+                    event_log.append(f"[{now_dt.strftime('%H:%M')}] ⚠️ HTF: {str(e)[:30]}")
 
             if now_ts - last_ctx_sync >= 300:
                 ctx = fetch_readonly_context(gh_token, args.portfolio)
@@ -554,21 +572,32 @@ def main():
             if all(k in candles and len(candles[k]) >= 60 for k in ("PAXG_5m", "PAXG_15m", "PAXG_4h")):
                 evals["PAXGUSDT"] = evaluate_paxg_5m_maker(candles["PAXG_5m"], candles["PAXG_15m"], candles["PAXG_4h"], sec_to_5m, paxg_live, now_dt)
             if all(k in candles and len(candles[k]) >= 60 for k in ("BTC_1h", "BTC_4h")):
-                evals["BTCUSDT"] = evaluate_btc_1h_pullback(candles["BTC_1h"], candles["BTC_4h"], sec_to_1h, btc_live)
+                evals["BTCUSDT"] = evaluate_btc_1h_pullback(candles["BTC_1h"], candles["BTC_4h"], candles.get("BTC_15m"), sec_to_1h, btc_live)
 
             quota_blocked = (ctx["pending_count"] >= 2) or (ctx["daily_pnl_usd"] <= -(args.portfolio * 0.05))
 
             for sym, ev in evals.items():
+                if ev["momentum"]:
+                    m = ev["momentum"]
+                    mk = f"{sym}:{m['tf']}:{m['bar_ts']}:{m['side']}"
+                    if mk not in sent_mom_keys:
+                        sent_mom_keys.add(mk)
+                        d_th = "🟢 แรงซื้อพุ่ง" if m["side"] == "UP" else "🔴 แรงขายทุบ"
+                        w_th = "รอดักย่อแตะ" if m["side"] == "UP" else "รอดักเด้งแตะ"
+                        m_msg = (
+                            f"🚀 [COLAB MOMENTUM] {sym} {m['tf']} | {d_th} ({m['body_pct']:+.2f}%)\n"
+                            f"• เนื้อแท่ง {m['body_atr']}x ATR | วอลุ่ม {m['vol_x']}x | {ev['htf']}\n"
+                            f"• 🎯 ห้ามไล่ปลายแท่ง — {w_th} EMA20 (~{ev['ema20']})"
+                        )
+                        event_log.append(f"[{now_dt.strftime('%H:%M')}] 🚀 {sym} {m['side']} Vol {m['vol_x']}x")
+                        send_tg_alert(m_msg, args.send_telegram, tg_token, tg_chat)
+
                 if ev["pre_alert"]:
                     pk = f"{sym}:{ev['pre_alert']['bar_ts']}:{ev['pre_alert']['side']}"
                     if pk not in sent_pre_keys:
                         sent_pre_keys.add(pk)
-                        p_msg = (
-                            f"⏳ [COLAB PRE-ALERT] {sym} {ev['pre_alert']['tf']} -> {ev['pre_alert']['side']}\n"
-                            f"• {ev['pre_alert']['note']}\n"
-                            f"• ราคาสด: {ev['price']} | โควตาพอร์ต: {ctx['pending_count']}/2 (Read-Only)"
-                        )
-                        event_log.append(f"[{now_dt.strftime('%H:%M:%S')}] {p_msg.splitlines()[0]}")
+                        p_msg = f"⏳ [COLAB PRE-ALERT] {sym} {ev['pre_alert']['tf']} -> {ev['pre_alert']['side']}\n• {ev['pre_alert']['note']}\n• ราคาสด: {ev['price']} | ค้าง: {ctx['pending_count']}/2"
+                        event_log.append(f"[{now_dt.strftime('%H:%M')}] ⏳ {sym} {ev['pre_alert']['side']}")
                         if not quota_blocked:
                             send_tg_alert(p_msg, args.send_telegram, tg_token, tg_chat)
 
@@ -583,65 +612,66 @@ def main():
                         tp_pct = abs(c["tp"] - c["entry"]) / max(c["entry"], 1e-9) * 100.0
                         side_lbl = "🟢 LONG" if c["side"] == "UP" else "🔴 SHORT"
                         sizing = format_sizing(c["entry"], c["sl"], args.portfolio, args.risk_pct, args.leverage)
-                        ai_badge = f"🤖 AI Flash: {ai_v['decision']} — {ai_v['reason']}"
-
                         c_msg = (
-                            f"⚡ [COLAB LIVE V2.0] {sym} {c['tf']} | {side_lbl}\n"
-                            f"• ประเภทออเดอร์: {c['order_type']}\n"
+                            f"⚡ [COLAB LIVE V2.2] {sym} {c['tf']} | {side_lbl}\n"
+                            f"• ออเดอร์: {c['order_type']}\n"
                             f"• เหตุผล: {c['reason']}\n"
                             f"• Entry: {c['entry']} | SL: {c['sl']} (-{sl_pct:.2f}%) | TP: {c['tp']} (+{tp_pct:.2f}% | {c['rr']:.1f}R)\n"
                             f"• {sizing}\n"
-                            f"• {ai_badge}\n"
-                            f"• พอร์ตหลัก ({ctx['source']}): {ctx['pending_count']}/2 | วันนี้: {ctx['daily_pnl_usd']:+.2f}$"
+                            f"• 🤖 AI Flash: {ai_v['decision']} — {ai_v['reason']}\n"
+                            f"• พอร์ตหลัก: {ctx['pending_count']}/2 | วันนี้: {ctx['daily_pnl_usd']:+.2f}$"
                         )
                         if quota_blocked:
                             c_msg += "\n⛔ พอร์ตหลักติดเพดาน Cap/Daily Loss — แจ้งเพื่อดูกราฟเท่านั้น"
-                        event_log.append(f"[{now_dt.strftime('%H:%M:%S')}] {sym} {c['side']} @ {c['entry']} | AI:{ai_v['decision']}")
+                        event_log.append(f"[{now_dt.strftime('%H:%M')}] 🔥 {sym} {c['side']}@{c['entry']} AI:{ai_v['decision']}")
                         if ai_v["decision"] != "VETO":
                             send_tg_alert(c_msg, args.send_telegram, tg_token, tg_chat)
 
             clear_screen()
-            ws_badge = "🟢 OKX WebSocket LIVE" if WS_STATUS["connected"] else "🟡 REST Fallback"
-            ai_badge_top = "🤖 AI Flash Veto: ON" if gemini_key else "🤖 AI Flash: OFF (Python Only)"
-            rem_min = max(0, int((end_t - now_ts) // 60))
-            quota_badge = "⛔ เต็มเพดาน/ติดเบรก" if quota_blocked else "✅ พร้อมยิง"
+            ws_b = "🟢 WS" if WS_STATUS["connected"] else "🟡 REST"
+            ai_b = "ON" if gemini_key else "OFF"
+            tg_b = "ON" if args.send_telegram else "OFF"
+            q_b = "⛔เต็ม" if quota_blocked else "✅พร้อม"
+            sess_b = get_session_badge(now_dt)
 
-            print("=" * 90)
-            print(f"⚡ COLAB LIVE RADAR V2.0 | {now_dt.strftime('%Y-%m-%d %H:%M:%S TH')} | {ws_badge} | {ai_badge_top}")
-            print(f"⏱️ ปิดแท่ง 5m ใน {sec_to_5m // 60:02d}:{sec_to_5m % 60:02d} | ปิดแท่ง 1H ใน {sec_to_1h // 60:02d}:{sec_to_1h % 60:02d} | เหลือ {rem_min} นาที | TG: {'ON' if args.send_telegram else 'OFF'}")
-            print(f"💼 พอร์ต ({ctx['source']} Read-Only): ${ctx['balance']:.2f} | ค้าง PENDING: {ctx['pending_count']}/2 {ctx['pending_refs']} | วันนี้: {ctx['daily_pnl_usd']:+.2f}$ | {quota_badge}")
-            print("=" * 90)
+            print("=" * 46)
+            print(f"⚡ RADAR V2.2 | {now_dt.strftime('%H:%M:%S')} | {ws_b}")
+            print(f"🕒 {sess_b} | AI:{ai_b} | TG:{tg_b}")
+            print(f"⏱ 5m:{sec_to_5m // 60:02d}:{sec_to_5m % 60:02d} | 1H:{sec_to_1h // 60:02d}:{sec_to_1h % 60:02d} | ${ctx['balance']:.2f} ({ctx['pending_count']}/2) {q_b}")
+            print("=" * 46)
 
             for sym, ev in evals.items():
-                tag_sig = "😴 ซุ่มรอแท่งปิด"
+                print(f"\n🪙 {ASSETS[sym]['short']} | สด: {ev['price']}")
+                print(f"   ทิศ: {ev['bias']}")
+                print(f"   แผน: {ev['plan']}")
+                print(f"   {ev['htf']} | E20:{ev['ema20']} | ADX:{ev['adx']} | RSI:{ev['rsi']}")
                 if ev["confirmed"]:
                     c = ev["confirmed"]
                     ck = f"{sym}:{c['bar_ts']}:{c['side']}"
-                    ai_txt = f" | AI:{ai_verdicts[ck]['decision']}" if ck in ai_verdicts else ""
-                    tag_sig = f"🔥 {c['side']} ({c['tf']}) | Entry {c['entry']} | SL {c['sl']} | TP {c['tp']} ({c['rr']}R){ai_txt}"
+                    ai_t = f" | AI:{ai_verdicts[ck]['decision']}" if ck in ai_verdicts else ""
+                    print(f"   🔥 Entry:{c['entry']} SL:{c['sl']} TP:{c['tp']}{ai_t}")
                 elif ev["pre_alert"]:
-                    tag_sig = f"⏳ PRE-ALERT {ev['pre_alert']['side']} — {ev['pre_alert']['note']}"
+                    print(f"   ⏳ {ev['pre_alert']['note']}")
+                elif ev["momentum"]:
+                    m = ev["momentum"]
+                    print(f"   🚀 แรงเข้า {m['side']} ({m['body_pct']:+.2f}% | Vol {m['vol_x']}x)")
                 elif ev["whip_flag"]:
-                    tag_sig = "🛑 พักก่อน! เจอสวิงกวาดไส้ (Whipsaw)"
+                    print(f"   🛑 {ev['whipsaw']} (ห้ามไล่ราคา)")
+                else:
+                    print(f"   สถานะ: รอแท่งปิด ({ev['whipsaw']})")
 
-                print(f"\n📌 {sym} [{ASSETS[sym]['mode']}] | ราคาสด: {ev['price']} | {ev['htf']}")
-                print(f"   EMA20: {ev['ema20']} | EMA50: {ev['ema50']} | ADX: {ev['adx']} | RSI: {ev['rsi']}")
-                print(f"   เงื่อนไข: {ev['meta']} | สภาวะกราฟ: {ev['whipsaw']}")
-                print(f"   สถานะไม้: {tag_sig}")
-
-            print("\n" + "-" * 90)
-            print("📰 ข่าวล่าสุดจากระบบหลัก (cache/news_intel.json):")
+            print("\n" + "-" * 46)
+            print("📰 ข่าวล่าสุด:")
             for rn in (ctx["red_news"] or ["  (ยังไม่มีข่าวใหม่)"]):
-                print(f"   • {rn}")
+                print(f" • {rn}")
             if event_log:
-                print("\n📜 บันทึกสัญญาณรอบนี้:")
-                for lg in event_log[-5:]:
-                    print(f"   {lg}")
-            print("-" * 90)
-            print("💡 กดปุ่ม Stop (■) เมื่อเลิกเทรด — โหมดนี้เป็น Read-Only ไม่รบกวนบอทหลักบน GitHub")
+                print("\n📜 สัญญาณรอบนี้:")
+                for lg in event_log[-4:]:
+                    print(f" • {lg}")
+            print("-" * 46)
             time.sleep(max(1, args.refresh))
     except KeyboardInterrupt:
-        print("\n🛑 หยุด Colab Live Session Radar V2.0 เรียบร้อยครับ")
+        print("\n🛑 หยุด Colab Live Radar V2.2 เรียบร้อยครับ")
     finally:
         STOP_EVENT.set()
 

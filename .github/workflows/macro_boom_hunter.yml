@@ -115,6 +115,14 @@ jobs:
               ;;
           esac
 
+      - name: Run 24/7 Momentum Wake-Up & Prime-Time Session Alerts
+        env:
+          BOOM_BOT_TOKEN: ${{ secrets.BOOM_BOT_TOKEN }}
+          BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/momentum_session_watcher.py
       - name: Commit & Sync State (V16.0 Safe Push + GAS Webhook)
         env:
           GAS_SYNC_WEBHOOK_URL: ${{ secrets.GAS_SYNC_WEBHOOK_URL }}
