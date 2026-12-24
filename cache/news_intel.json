@@ -1,11 +1,6 @@
 {
-  "updated_th": "2026-12-24 17:35 TH",
+  "updated_th": "2026-12-24 18:04 TH",
   "items": [
-    {
-      "time_th": "2026-12-23 19:49 TH",
-      "source": "gold_macro",
-      "title": "Core PCE Price Index m/m (+40m)"
-    },
     {
       "time_th": "2026-12-23 19:49 TH",
       "source": "gold_macro",
@@ -150,6 +145,11 @@
       "time_th": "2026-12-24 17:35 TH",
       "source": "gold_macro",
       "title": "Iranian drones targeting US forces in Middle East contained Nvidia chips: Report - The Hill"
+    },
+    {
+      "time_th": "2026-12-24 18:04 TH",
+      "source": "gold_macro",
+      "title": "Gold, silver prices gain on softer crude—Will Fed rate hike fears stall the move? - The Financial Express"
     }
   ]
 }
