@@ -346,6 +346,11 @@ def run_crypto_boom_hunter(symbols: list[str], interval: str = "15m", vol_thresh
             news_cache = get_crypto_breaking_news(use_cache=True, limit=10)
             if not dry_run:
                 save_news_intel("crypto_squeeze", news_cache[:8])
+            try:
+                from engine.news_cause_effect import capture_news_events
+                capture_news_events(news_cache[:8], world_snapshot=None, source_tag="crypto_squeeze")
+            except Exception:
+                pass
 
         side = setup["side"]
         trigger = setup["trigger"]

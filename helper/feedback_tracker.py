@@ -133,7 +133,7 @@ def _get_paper_config(symbol: str = "") -> tuple[float, float, float, float]:
     except (TypeError, ValueError):
         leverage = 5.0
 
-    is_gold = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F"}
+    is_gold = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F", "PAXGUSDT"}
     try:
         if is_gold:
             round_trip_fee_pct = float(env.get("GOLD_FEE_PCT", 0.04))
@@ -261,7 +261,7 @@ def _fetch_okx_df(symbol: str, tf: str, limit: int = 300) -> pd.DataFrame | None
     bar = bar_map.get(tf.lower())
     if not bar:
         return None
-    inst = f"{sym[:-4]}-USDT"
+    inst = "PAXG-USDT" if sym == "PAXGUSDT" else (f"{sym[:-4]}-USDT-SWAP" if sym in {"BTCUSDT", "ETHUSDT", "SOLUSDT"} else f"{sym[:-4]}-USDT")
     try:
         r = requests.get(
             "https://www.okx.com/api/v5/market/candles",
@@ -376,7 +376,7 @@ def _record_trade_case(
                 rsi_zone = "oversold"
 
         tf_key = tf.lower()
-        is_gold_case = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F"}
+        is_gold_case = str(symbol).upper().strip() in {"XAUUSD", "GOLD", "GC=F", "PAXGUSDT"}
         tight_sl_limit = ({"5m": 0.18, "15m": 0.22, "1h": 0.50} if is_gold_case else {"5m": 0.35, "15m": 0.70, "1h": 0.85}).get(tf_key, 0.50)
         rapid_stop_mins = {"5m": 5, "15m": 15, "1h": 30}.get(tf_key, 15)
 
@@ -794,7 +794,7 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         is_macro_boom = row_mode == "macro_boom"
         is_crypto_boom = row_mode == "crypto_boom"
         is_boom_mode = is_macro_boom or is_crypto_boom
-        is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F"}
+        is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F", "PAXGUSDT"}
         # V15.5: crypto_boom uses pure Fixed TP 3.0R (no BE/trail, exact Backtest match); Gold 15m uses BE 80%
         use_be = (not is_macro_boom) and (not is_crypto_boom)
         be_ratio = 0.80 if use_be else 0.0

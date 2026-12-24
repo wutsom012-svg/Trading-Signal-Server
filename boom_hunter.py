@@ -159,6 +159,8 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
     us10y = assets.get("US10Y", {}) or {}
     oil = assets.get("OIL", {}) or {}
     vix = assets.get("VIX", {}) or {}
+    qqq = assets.get("QQQ", {}) or {}
+    nvda = assets.get("NVDA", {}) or {}
     red_news = gold_pro.get("usd_red_news", []) or []
 
     bull_score, bear_score = 0.0, 0.0
@@ -193,6 +195,15 @@ def score_macro_boom(world: dict, gold_pro: dict) -> dict:
     if not vix.get("is_stale") and (vix_p >= 20.0 or vix_4h >= 5.0):
         bull_score += 1.0
         bull_reasons.append(f"VIX ตื่นกลัว ({vix_p:.1f} / {vix_4h:+.1f}% 4h)")
+
+    qqq_4h = float(qqq.get("chg_4h", 0.0) or 0.0)
+    nvda_4h = float(nvda.get("chg_4h", 0.0) or 0.0)
+    if not qqq.get("is_stale") and qqq_4h <= -1.50 and dxy_4h < 0.30:
+        bull_score += 0.5
+        bull_reasons.append(f"หุ้นเทคร่วง Risk-Off (QQQ {qqq_4h:+.2f}% / NVDA {nvda_4h:+.2f}% 4h)")
+    elif not nvda.get("is_stale") and nvda_4h <= -3.00 and dxy_4h < 0.30:
+        bull_score += 0.5
+        bull_reasons.append(f"NVDA ช็อกแรง ({nvda_4h:+.2f}% 4h -> หนุนทองหลบภัย)")
 
     if red_news:
         if bull_score >= bear_score and bull_score > 0:
