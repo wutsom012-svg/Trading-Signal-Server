@@ -28,6 +28,7 @@ for target in \
   cache/pending_live_signals.json \
   cache/trade_lessons.json \
   cache/cause_effect_db.jsonl \
+  cache/news_cause_effect_db.jsonl \
   cache/last_oracle_meta.json \
   cache/last_signal_meta.json \
   .key_rotation_step

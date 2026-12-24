@@ -24,11 +24,14 @@ CROSS_ASSETS = {
     "US10Y": "^TNX",
     "VIX": "^VIX",
     "SP500": "^GSPC",
+    "QQQ": "QQQ",
+    "NVDA": "NVDA",
 }
 
 RSS_FEEDS = [
     "https://news.google.com/rss/search?q=gold+price+OR+crude+oil+OR+Federal+Reserve+OR+US+dollar+OR+tariff+when:2d&hl=en-US&gl=US&ceid=US:en",
     "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+    "https://news.google.com/rss/search?q=nvidia+OR+Iran+OR+sanction+OR+bitcoin+OR+CPI+OR+FOMC+when:1d&hl=en-US&gl=US&ceid=US:en",
 ]
 
 
@@ -130,6 +133,14 @@ def detect_macro_shocks(snap: dict) -> list[str]:
             shocks.append(f"US10Y_SPIKE (+{us10y.get('chg_4h')}% 4h -> Higher Yields Bearish Gold)")
     if not vix.get("is_stale") and (vix.get("price", 0) >= 20.0 or vix.get("chg_4h", 0) >= 5.0):
         shocks.append(f"VIX_FEAR (VIX={vix.get('price')} / {vix.get('chg_4h')}% 4h -> Safe-Haven Gold)")
+    qqq = snap.get("QQQ", {}) or {}
+    nvda = snap.get("NVDA", {}) or {}
+    if not qqq.get("is_stale") and abs(float(qqq.get("chg_4h", 0) or 0)) >= 1.5:
+        lbl = "TECH_SELLOFF" if float(qqq.get("chg_4h", 0)) < 0 else "TECH_SURGE"
+        shocks.append(f"{lbl} (QQQ {qqq.get('chg_4h'):+}% 4h / NVDA {nvda.get('chg_4h', 0):+}% 4h)")
+    elif not nvda.get("is_stale") and abs(float(nvda.get("chg_4h", 0) or 0)) >= 3.0:
+        lbl = "NVDA_SHOCK_DOWN" if float(nvda.get("chg_4h", 0)) < 0 else "NVDA_SHOCK_UP"
+        shocks.append(f"{lbl} (NVDA {nvda.get('chg_4h'):+}% 4h)")
     return shocks
 
 
@@ -163,7 +174,7 @@ def get_world_snapshot(use_cache: bool = True) -> dict:
         "timestamp_th": datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S TH"),
         "assets": snap,
         "shocks": detect_macro_shocks(snap),
-        "headlines": headlines[:10],
+        "headlines": headlines[:14],
     }
     try:
         CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)

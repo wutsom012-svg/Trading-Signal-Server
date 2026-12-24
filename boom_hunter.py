@@ -372,6 +372,13 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     world = get_world_snapshot(use_cache=True)
     if not dry_run:
         save_news_intel("gold_macro", list(gold_pro.get("usd_red_news", [])[:4]) + list(world.get("headlines", [])[:6]))
+        try:
+            from engine.news_cause_effect import capture_news_events
+            _nce_added = capture_news_events(list(gold_pro.get("usd_red_news", [])[:4]) + list(world.get("headlines", [])[:10]), world_snapshot=world, source_tag="gold_macro")
+            if _nce_added:
+                print(f"🧠 [NEWS DB] เก็บข่าวเหตุ-ผลใหม่ {_nce_added} รายการพร้อม Cross-Asset Snapshot แล้ว", flush=True)
+        except Exception as _nce_err:
+            print(f"⚠️ [NEWS DB] ข้ามการบันทึกเหตุ-ผล: {_nce_err}", flush=True)
 
     if not force and gold_pro.get("rollover_blocked"):
         print(f"🚫 [MACRO BOOM] บล็อกช่วง Rollover สเปรดถ่าง ({gold_pro.get('th_time')})", flush=True)

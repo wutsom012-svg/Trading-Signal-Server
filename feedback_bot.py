@@ -41,6 +41,13 @@ def main():
                 f"ปิดใหม่รอบนี้: {stats['new_closed']} | ชนะ: {stats['wins']} | แพ้: {stats['losses']} | "
                 f"รอผล (PENDING): {stats['pending']} | Win Rate: {wr:.1f}%"
             )
+            try:
+                from engine.news_cause_effect import evaluate_pending_news_outcomes
+                nce_res = evaluate_pending_news_outcomes()
+                if nce_res.get("updated", 0) > 0:
+                    print(f"🧠 [NEWS CAUSE-EFFECT] วัดผลหลังข่าว (+1h/+4h/+24h) เพิ่ม {nce_res['updated']} รายการ (สะสม {nce_res['total']} ข่าว)")
+            except Exception as _nce_e:
+                print(f"⚠️ [NEWS CAUSE-EFFECT] ข้ามรอบวัดผล: {_nce_e}")
 
             if args.summary_now:
                 summary_msg = (

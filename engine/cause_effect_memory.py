@@ -102,4 +102,11 @@ def recall_relevant_lessons(symbol: str, limit: int = 6) -> str:
             lines.append("\n=== PAST LIVE TRADE MEMORY (WIN / LOSS LESSONS) ===")
             for m in matched[-limit:]:
                 lines.append(f"- [{m.get('logged_at')}] {m.get('lesson')}")
+    try:
+        from engine.news_cause_effect import summarize_news_cause_effect
+        news_stats = summarize_news_cause_effect(min_samples=5)
+        if news_stats:
+            lines.append("\n" + news_stats)
+    except Exception:
+        pass
     return "\n".join(lines).strip()

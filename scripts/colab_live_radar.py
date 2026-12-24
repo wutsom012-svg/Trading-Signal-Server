@@ -35,8 +35,8 @@ REPO_OWNER = "wutsom012-svg"
 REPO_NAME = "Trading-Signal-Server"
 
 ASSETS = {
-    "PAXGUSDT": {"okx_inst": "PAXG-USDT", "short": "PAXG 5m (Maker)"},
-    "BTCUSDT": {"okx_inst": "BTC-USDT-SWAP", "short": "BTC 1H (Taker)"},
+    "PAXGUSDT": {"okx_inst": "PAXG-USDT", "short": "PAXG 5m (Maker)", "tv": "OKX:PAXGUSDT"},
+    "BTCUSDT": {"okx_inst": "BTC-USDT-SWAP", "short": "BTC 1H (Taker)", "tv": "OKX:BTCUSDT.P"},
 }
 
 LIVE_TICKS = {}
@@ -613,7 +613,7 @@ def main():
                         side_lbl = "🟢 LONG" if c["side"] == "UP" else "🔴 SHORT"
                         sizing = format_sizing(c["entry"], c["sl"], args.portfolio, args.risk_pct, args.leverage)
                         c_msg = (
-                            f"⚡ [COLAB LIVE V2.2] {sym} {c['tf']} | {side_lbl}\n"
+                            f"⚡ [COLAB LIVE V2.3] {sym} {c['tf']} | {side_lbl}\n"
                             f"• ออเดอร์: {c['order_type']}\n"
                             f"• เหตุผล: {c['reason']}\n"
                             f"• Entry: {c['entry']} | SL: {c['sl']} (-{sl_pct:.2f}%) | TP: {c['tp']} (+{tp_pct:.2f}% | {c['rr']:.1f}R)\n"
@@ -635,13 +635,14 @@ def main():
             sess_b = get_session_badge(now_dt)
 
             print("=" * 46)
-            print(f"⚡ RADAR V2.2 | {now_dt.strftime('%H:%M:%S')} | {ws_b}")
+            print(f"⚡ RADAR V2.3 | {now_dt.strftime('%H:%M:%S')} | {ws_b}")
             print(f"🕒 {sess_b} | AI:{ai_b} | TG:{tg_b}")
             print(f"⏱ 5m:{sec_to_5m // 60:02d}:{sec_to_5m % 60:02d} | 1H:{sec_to_1h // 60:02d}:{sec_to_1h % 60:02d} | ${ctx['balance']:.2f} ({ctx['pending_count']}/2) {q_b}")
             print("=" * 46)
 
             for sym, ev in evals.items():
                 print(f"\n🪙 {ASSETS[sym]['short']} | สด: {ev['price']}")
+                print(f"   TV: {ASSETS[sym]['tv']} | {ev['htf']}")
                 print(f"   ทิศ: {ev['bias']}")
                 print(f"   แผน: {ev['plan']}")
                 print(f"   {ev['htf']} | E20:{ev['ema20']} | ADX:{ev['adx']} | RSI:{ev['rsi']}")

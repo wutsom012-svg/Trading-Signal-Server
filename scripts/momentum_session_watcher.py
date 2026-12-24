@@ -46,10 +46,11 @@ def save_state(state: dict, path: Path = STATE_FILE):
 
 
 def send_telegram(text: str) -> bool:
-    token = (os.environ.get("BOOM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (os.environ.get("BOOM_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    """Keep Macro room (BOOM_CHAT_ID) 100% pure for trade signals; only send if RADAR_ALERT_CHAT_ID is set."""
+    token = (os.environ.get("RADAR_ALERT_BOT_TOKEN") or os.environ.get("BOOM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.environ.get("RADAR_ALERT_CHAT_ID") or "").strip()
     if not token or not chat_id:
-        print("ℹ️ ไม่พบ TG Token/Chat ID — แสดงข้อความบน Log เท่านั้น:\n" + text)
+        print("ℹ️ [SILENT MODE] ไม่ส่งกวนห้อง Macro (ตั้ง RADAR_ALERT_CHAT_ID หากต้องการห้องแจ้งเตือนแยก):", text, sep="\n")
         return False
     try:
         r = requests.post(
