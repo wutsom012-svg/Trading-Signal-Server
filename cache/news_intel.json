@@ -1,11 +1,6 @@
 {
-  "updated_th": "2026-12-24 18:04 TH",
+  "updated_th": "2026-12-24 18:19 TH",
   "items": [
-    {
-      "time_th": "2026-12-23 19:49 TH",
-      "source": "gold_macro",
-      "title": "Final GDP q/q (+40m)"
-    },
     {
       "time_th": "2026-12-23 20:34 TH",
       "source": "gold_macro",
@@ -150,6 +145,11 @@
       "time_th": "2026-12-24 18:04 TH",
       "source": "gold_macro",
       "title": "Gold, silver prices gain on softer crude—Will Fed rate hike fears stall the move? - The Financial Express"
+    },
+    {
+      "time_th": "2026-12-24 18:19 TH",
+      "source": "gold_macro",
+      "title": "Gold Rises As Dollar Pauses Rally - Nasdaq"
     }
   ]
 }
