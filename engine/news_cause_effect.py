@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-V16.2 Silent News Cause-Effect & Cross-Asset Learning DB.
-- Persists categorized macro/geopolitical/tech/crypto headlines permanently in cache/news_cause_effect_db.jsonl
-- Snapshots full cross-asset state (PAXG, BTC, GOLD, DXY, US10Y, OIL, VIX, SP500, QQQ, NVDA) at capture time
-- Auto-evaluates real +1h, +4h, +24h market reactions via OKX candles inside feedback_bot.py
-- Zero Telegram spam: purely quantitative empirical memory fed into Oracle/Macro Boom decisions
+V16.4 Silent News Cause-Effect & Cross-Asset Learning DB.
+- Noise Blacklist: drops sports/entertainment false matches (e.g., Concacaf Gold Cup, FIFA, stadium, Olympics)
+- Splits directional war/geopolitical news: WAR_ESCALATION vs WAR_DEESCALATION (prevents 50/50 signal dilution)
+- Adds CENTRAL_BANK_GOLD category for sovereign reserve buying/selling shocks
+- Auto-evaluates real +1h, +4h, +24h PAXG & BTC returns via OKX candles inside feedback_bot.py
 """
 
 from collections import defaultdict
@@ -22,14 +22,44 @@ NEWS_DB_FILE = BASE_DIR / "cache" / "news_cause_effect_db.jsonl"
 TH_TZ = timezone(timedelta(hours=7))
 OKX_REST = "https://www.okx.com"
 
-CATEGORY_RULES = [
-    ("TECH_SANCTION", r"\b(nvidia|nvda|chip\s*ban|export\s*ban|semiconductor|tsmc|ai\s*chip|smuggl|export\s*control|sanction.*chip|chip.*iran|chip.*russia)\b"),
-    ("WAR_GEO", r"\b(war|iran|israel|russia|ukraine|drone|missile|strike|attack|middle\s*east|gaza|taiwan|tariff|trade\s*war|sanction|geopolitic)\b"),
-    ("FED_RATES", r"\b(fed|federal\s*reserve|powell|fomc|rate\s*cut|rate\s*hike|interest\s*rate|treasury\s*yield|bond\s*yield)\b"),
-    ("INFLATION_MACRO", r"\b(cpi|pce|ppi|inflation|gdp|nonfarm|nfp|payroll|unemployment|jobless|recession|retail\s*sales)\b"),
-    ("OIL_ENERGY", r"\b(crude\s*oil|opec|brent|wti|oil\s*price|oil\s*inventor|energy\s*crisis)\b"),
-    ("CRYPTO_REG", r"\b(bitcoin|btc|crypto|sec\s|etf|stablecoin|quantum|binance|coinbase|short\s*squeeze)\b"),
-    ("GOLD_MACRO", r"\b(gold|xau|silver|bullion|central\s*bank|safe[- ]haven|dollar\s*strength|usd)\b"),
+NOISE_BLACKLIST_RE = re.compile(
+    r"\b("
+    r"gold\s*cup|concacaf|fifa|soccer|football|stadium|olympic|gold\s*medal|silver\s*medal|bronze\s*medal|"
+    r"world\s*cup|premier\s*league|champions\s*league|nba|nfl|mlb|nhl|tennis|golf\s*tournament|"
+    r"box\s*office|movie|film\s*festival|album|grammy|oscar|emmy|celebrity|goldfish|golden\s*retriever|"
+    r"golden\s*globe|golden\s*state\s*warriors|recipe|horoscope"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+WAR_DEESCALATION_RE = re.compile(
+    r"\b("
+    r"de-?escalat\w*|cease-?fire|truce|peace\s*talk\w*|peace\s*deal|diplomac\w*|"
+    r"not\s*urgent|cut\s*off\s*funding|end\s*the\s*war|halt\s*strikes?|pause\s*strikes?|"
+    r"delay\s*strikes?|avert\w*\s*war|troop\s*withdrawal|pullback\s*from|ease\s*tensions?|"
+    r"cool\w*\s*tensions?|nuclear\s*deal|hostage\s*deal|resume\s*talks?|negotiat\w*"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+WAR_ESCALATION_RE = re.compile(
+    r"\b("
+    r"escalat\w*|assassina\w*|hormuz|air-?strike\w*|missile\w*|drone\s*attack\w*|drone\s*strike\w*|"
+    r"intercepted\s*\w*\s*drone|retaliat\w*|chemical\s*weapon\w*|nuclear\s*threat|"
+    r"not\s*close\s*to\s*resolving|bombing|invasion|offensive|shelling|"
+    r"iran|israel|russia|ukraine|gaza|taiwan|middle\s*east|war|sanction\w*|tariff\w*|trade\s*war|geopolitic\w*"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+OTHER_CATEGORY_RULES = [
+    ("TECH_SANCTION", r"\b(nvidia|nvda|chip\s*ban|export\s*ban|semiconductor|tsmc|ai\s*chip|smuggl\w*|export\s*control|sanction\w*.*chip|chip.*iran|chip.*russia)\b"),
+    ("CENTRAL_BANK_GOLD", r"\b(central\s*bank\w*.*gold|gold\s*reserve\w*|reserve\s*bank.*gold|pboc.*gold|rba.*gold|sells?.*gold\s*reserve\w*|buys?.*gold\s*reserve\w*|bullion\s*reserve\w*)\b"),
+    ("FED_RATES", r"\b(fed|federal\s*reserve|powell|fomc|rate\s*cut\w*|rate\s*hike\w*|interest\s*rate\w*|treasury\s*yield\w*|bond\s*yield\w*)\b"),
+    ("INFLATION_MACRO", r"\b(cpi|pce|ppi|inflation|gdp|nonfarm|nfp|payroll\w*|unemployment|jobless|recession|retail\s*sales)\b"),
+    ("OIL_ENERGY", r"\b(crude\s*oil|opec|brent|wti|oil\s*price\w*|oil\s*inventor\w*|energy\s*crisis|energy\s*world\s*order)\b"),
+    ("CRYPTO_REG", r"\b(bitcoin|btc|crypto\w*|sec\s|etf|stablecoin\w*|quantum|binance|coinbase|short\s*squeeze)\b"),
+    ("GOLD_MACRO", r"\b(gold\s*price\w*|gold\s*rate\w*|gold\s*near|gold\s*break\w*|gold\s*slide\w*|gold\s*surge\w*|gold\s*rally|gold\s*outlook|xau|silver|bullion|safe[- ]haven|dollar\s*strength|u\.?s\.?\s*dollar)\b"),
 ]
 
 
@@ -39,9 +69,26 @@ def normalize_headline_key(title: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
+def is_noise_headline(title: str) -> bool:
+    return bool(NOISE_BLACKLIST_RE.search(str(title or "")))
+
+
 def classify_news_categories(title: str) -> list[str]:
-    low = str(title or "").lower()
-    cats = [cat for cat, pat in CATEGORY_RULES if re.search(pat, low, flags=re.IGNORECASE)]
+    text = str(title or "").strip()
+    if not text or is_noise_headline(text):
+        return []
+
+    cats = []
+    # Directional War / Geopolitics (mutually exclusive: de-escalation overrides generic escalation keywords)
+    if WAR_DEESCALATION_RE.search(text):
+        cats.append("WAR_DEESCALATION")
+    elif WAR_ESCALATION_RE.search(text):
+        cats.append("WAR_ESCALATION")
+
+    for cat, pat in OTHER_CATEGORY_RULES:
+        if re.search(pat, text, flags=re.IGNORECASE):
+            cats.append(cat)
+
     return cats
 
 
@@ -95,6 +142,24 @@ def _write_records(recs: list[dict], db_path: Path = NEWS_DB_FILE):
         "\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + ("\n" if recs else ""),
         encoding="utf-8",
     )
+
+
+def reclassify_and_clean_db(db_path: Path = NEWS_DB_FILE) -> dict:
+    """Re-classify stored headlines with V16.4 rules and remove noise records."""
+    recs = _load_records(db_path)
+    if not recs:
+        return {"before": 0, "after": 0, "dropped": 0}
+    cleaned = []
+    dropped = 0
+    for r in recs:
+        cats = classify_news_categories(r.get("title", ""))
+        if not cats:
+            dropped += 1
+            continue
+        r["categories"] = cats
+        cleaned.append(r)
+    _write_records(cleaned, db_path)
+    return {"before": len(recs), "after": len(cleaned), "dropped": dropped}
 
 
 def capture_news_events(
@@ -165,12 +230,10 @@ def _lookup_price_at_ts(df: pd.DataFrame, target_ts_sec: int) -> float | None:
     if df is None or df.empty:
         return None
     target_ms = int(target_ts_sec) * 1000
-    # Find first closed candle at or after target_ts (within 45 min tolerance)
     cand = df[df["ts_ms"] >= target_ms]
     if not cand.empty:
         if int(cand.iloc[0]["ts_ms"]) - target_ms <= 45 * 60 * 1000:
             return float(cand.iloc[0]["close"])
-    # Fallback: closest candle before target within 20 min
     before = df[df["ts_ms"] <= target_ms]
     if not before.empty and (target_ms - int(before.iloc[-1]["ts_ms"])) <= 20 * 60 * 1000:
         return float(before.iloc[-1]["close"])
