@@ -1,42 +1,5 @@
-============================================================
-TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-24 00:53:50 TH)
-============================================================
-Total Closed Trades : 2 (WIN: 0 | LOSS: 2 | BE: 0 | TO: 0 | Win Rate: 0.0%)
-Paper Portfolio     : $100.00 -> $95.74 (-4.26$ / -4.26%)
-Total Fees Paid     : -$0.30
-QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 4.26% | Half-Kelly 0.0%
-Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
-
---- PERFORMANCE BY SYMBOL & TIMEFRAME ---
-  BTCUSDT  (15m): 0W / 1L (WR: 0.0%) | Net: -2.14$ | Fee: -$0.14
-  XAUUSD   (15m): 0W / 1L (WR: 0.0%) | Net: -2.12$ | Fee: -$0.16
-
---- PERFORMANCE BY SIDE ---
-  UP  : 0W / 1L (WR: 0.0%) | Net PnL: -2.14$
-  DOWN: 0W / 1L (WR: 0.0%) | Net PnL: -2.12$
-
---- PERFORMANCE BY MODE (แยกขาหลัก vs VIP Boom) ---
-  hybrid      : 0W / 1L / 0BE / 0TO (WR: 0.0%) | Net PnL: -2.12$
-  scalp       : 0W / 1L / 0BE / 0TO (WR: 0.0%) | Net PnL: -2.14$
-
---- DUCKDB HOURLY LEAKAGE (TH TIME) ---
-  (No recurring bleeding hours detected yet)
-
---- VETO-FIRST SHADOW AUDIT (Blocked: 0 | Approved Live: 1) ---
-  (No vetoed signals recorded yet)
-
---- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
-  (No WIN cases recorded yet)
-
---- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 2) ---
-  - [1x] setup failed structure and hit SL
-  - [1x] DOWN above EMA20 (counter-trend)
-  Recent 10 LOSS Cases:
-    • REF-SCALP-15M-20261223_074803 | BTCUSDT 15m UP | -1.40% (-2.14$) | SL:1.4% | 76m | setup failed structure and hit SL
-    • REF-HYBRID-15M-20261223_234733 | XAUUSD 15m DOWN | -0.48% (-2.12$) | SL:0.48% | 52m | DOWN above EMA20 (counter-trend)
-
-============================================================
-PROMPT FOR GEMINI:
-ช่วยวิเคราะห์รายงาน V2 ด้านบน (QuantStats, DuckDB ชั่วโมงเลือดไหล, Shadow Veto Audit, และ Breakeven Audit)
-แล้วเสนอวิธีปรับปรุง helper/risk_guard.py, instructions.txt และค่าใน .yml ให้ Profit Factor > 1.5 และ MaxDD ต่ำลง
-============================================================
+=== CODE FREEZE CLEAN START (2026-12-24 11:13:47 TH) ===
+Portfolio Balance: $100.00 | Closed Trades: 0 (0W / 0L)
+Active 24/7: XAUUSD 15m Mode A (GC=F) + Macro Boom (News DB)
+Active Live Radar V2.3: PAXG 5m Maker (+8.41R) + BTC 1H Pullback (+6.57R)
+Disabled: BTC 15m Squeeze V3.2 (-8.76R)

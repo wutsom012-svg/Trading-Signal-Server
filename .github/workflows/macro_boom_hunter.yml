@@ -101,17 +101,17 @@ jobs:
           case "$TARGET" in
             ALL_BOOM)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
+              echo "⏭️ [DISABLED_BY_REPLAY] BTC 15m Squeeze V3.2 killed (-8.76R over 60d)" -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
               ;;
             GOLD_BOOM)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG
               ;;
             CRYPTO_BOOM)
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG
+              echo "⏭️ [DISABLED_BY_REPLAY] BTC 15m Squeeze V3.2 killed (-8.76R over 60d)" -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG
               ;;
             *)
               python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360 $FORCE_FLAG $DRY_FLAG || true
-              python crypto_boom_hunter.py -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
+              echo "⏭️ [DISABLED_BY_REPLAY] BTC 15m Squeeze V3.2 killed (-8.76R over 60d)" -s $C_SYMS --interval 15m --vol "$VOL_TH" --cooldown 90 $FORCE_FLAG $DRY_FLAG || true
               ;;
           esac
 

@@ -1,3 +1,1 @@
 ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path,pnl_usd,fee_usd,balance_after
-REF-SCALP-15M-20261223_074803,d80bc956-c0fb-4f7c-a03f-c7a01b5cad3f,2026-12-23 07:48:03,scalp,15m,BTCUSDT,UP,47565.73,48664.18,46900.0,0.78,1.65,gemini-2.5-flash,LOSS,-1.4,2026-12-23 09:05:00,charts/scalp/15m/BTCUSDT/REF-SCALP-15M-20261223_074803_BTCUSDT_UP.png,-2.14,0.14,97.86
-REF-HYBRID-15M-20261223_234733,5952eefb-4cde-452d-9613-9923a55535f0,2026-12-23 23:47:33,hybrid,15m,XAUUSD,DOWN,3603.5,3586.34,3620.66,0.72,1.0,gemini-2.5-flash,LOSS,-0.48,2026-12-24 00:40:00,charts/hybrid/15m/XAUUSD/REF-HYBRID-15M-20261223_234733_XAUUSD_DOWN.png,-2.12,0.16,95.74
