@@ -117,6 +117,8 @@ jobs:
 
       - name: Run 24/7 Momentum Wake-Up & Prime-Time Session Alerts
         env:
+          RADAR_ALERT_BOT_TOKEN: ${{ secrets.RADAR_ALERT_BOT_TOKEN }}
+          RADAR_ALERT_CHAT_ID: ${{ secrets.RADAR_ALERT_CHAT_ID }}
           BOOM_BOT_TOKEN: ${{ secrets.BOOM_BOT_TOKEN }}
           BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

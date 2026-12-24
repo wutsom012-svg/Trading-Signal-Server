@@ -46,11 +46,19 @@ def save_state(state: dict, path: Path = STATE_FILE):
 
 
 def send_telegram(text: str) -> bool:
-    """Keep Macro room (BOOM_CHAT_ID) 100% pure for trade signals; only send if RADAR_ALERT_CHAT_ID is set."""
-    token = (os.environ.get("RADAR_ALERT_BOT_TOKEN") or os.environ.get("BOOM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (os.environ.get("RADAR_ALERT_CHAT_ID") or "").strip()
+    """Send alert to RADAR_ALERT_CHAT_ID first; fallback to BOOM_CHAT_ID (Macro) then TELEGRAM_CHAT_ID."""
+    token = (
+        os.environ.get("RADAR_ALERT_BOT_TOKEN", "").strip()
+        or os.environ.get("BOOM_BOT_TOKEN", "").strip()
+        or os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    )
+    chat_id = (
+        os.environ.get("RADAR_ALERT_CHAT_ID", "").strip()
+        or os.environ.get("BOOM_CHAT_ID", "").strip()
+        or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    )
     if not token or not chat_id:
-        print("ℹ️ [SILENT MODE] ไม่ส่งกวนห้อง Macro (ตั้ง RADAR_ALERT_CHAT_ID หากต้องการห้องแจ้งเตือนแยก):", text, sep="\n")
+        print("ℹ️ [SILENT MODE] ไม่พบ TG Token/Chat ID (RADAR_ALERT / BOOM / TELEGRAM):", text, sep="\n")
         return False
     try:
         r = requests.post(
@@ -58,7 +66,10 @@ def send_telegram(text: str) -> bool:
             data={"chat_id": chat_id, "text": text[:4000]},
             timeout=10,
         )
-        return r.status_code == 200
+        if r.status_code != 200:
+            print(f"⚠️ Telegram API error ({r.status_code}): {r.text[:300]}")
+            return False
+        return True
     except Exception as e:
         print(f"⚠️ ส่ง Telegram ไม่สำเร็จ: {e}")
         return False
@@ -200,10 +211,12 @@ def main():
                 lines.append(f"• {sym}: สด {mc['price']} | 4H {mc['htf4h']} | โซน EMA20(15m): {mc['ema20']}")
         if (now_th.month, now_th.day) in HOLIDAY_DATES:
             lines.append("⚠️ หมายเหตุวันหยุดเทศกาล: ตลาดสหรัฐฯ/ทองสภาพคล่องบาง ระวังสวิงหลอก")
-        send_telegram("\n".join(lines))
-        state["session_sent"][dkey] = now_th.strftime("%Y-%m-%d %H:%M TH")
-        changed = True
-        print(f"📣 ส่งแจ้งเตือนเวลาเข้าเล่นเรียบร้อย: {dkey}")
+        if send_telegram("\n".join(lines)):
+            state["session_sent"][dkey] = now_th.strftime("%Y-%m-%d %H:%M TH")
+            changed = True
+            print(f"📣 ส่งแจ้งเตือนเวลาเข้าเล่นเรียบร้อย: {dkey}")
+        else:
+            print(f"⚠️ ข้ามการบันทึก state เนื่องจากส่งแจ้งเตือนเวลาเข้าเล่นไม่สำเร็จ: {dkey}")
 
     # 2) 24/7 Momentum Surge Wake-Up (15m closed bar, aligned with 4H, 45m cooldown)
     now_ts = time.time()
@@ -227,10 +240,12 @@ def main():
             f"• แท่งปิดแรงจริง: เนื้อแท่ง {surge['body_atr']}x ATR | วอลุ่ม {surge['vol_x']}x | เทรนด์ 4H {mc['htf4h']}\n"
             f"• 🎯 แผนต่อ: ห้ามไล่ปลายแท่ง! เปิด Colab Live Radar {wait_th} EMA20 (~{surge['ema20']})"
         )
-        send_telegram(msg)
-        last_surge[sym] = {"bar_ts": surge["bar_ts"], "sent_ts": now_ts, "side": surge["side"], "time_th": now_th.strftime("%Y-%m-%d %H:%M TH")}
-        changed = True
-        print(f"🚀 ส่ง Momentum Wake-Up: {sym} {surge['side']} (Vol {surge['vol_x']}x)")
+        if send_telegram(msg):
+            last_surge[sym] = {"bar_ts": surge["bar_ts"], "sent_ts": now_ts, "side": surge["side"], "time_th": now_th.strftime("%Y-%m-%d %H:%M TH")}
+            changed = True
+            print(f"🚀 ส่ง Momentum Wake-Up: {sym} {surge['side']} (Vol {surge['vol_x']}x)")
+        else:
+            print(f"⚠️ ข้ามการบันทึก state เนื่องจากส่ง Momentum Wake-Up ไม่สำเร็จ: {sym} {surge['side']}")
 
     if changed:
         save_state(state)
