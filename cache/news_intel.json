@@ -1,16 +1,6 @@
 {
-  "updated_th": "2026-12-24 21:19 TH",
+  "updated_th": "2026-12-24 22:34 TH",
   "items": [
-    {
-      "time_th": "2026-12-23 20:49 TH",
-      "source": "crypto_squeeze",
-      "title": "Bitcoin pares gains after rallying to $49K on Anthropic quantum review"
-    },
-    {
-      "time_th": "2026-12-23 20:49 TH",
-      "source": "crypto_squeeze",
-      "title": "Anthropic’s quantum notes trigger a classic Bitcoin short squeeze to $49,500 - FXStreet"
-    },
     {
       "time_th": "2026-12-23 20:49 TH",
       "source": "crypto_squeeze",
@@ -150,6 +140,16 @@
       "time_th": "2026-12-24 21:19 TH",
       "source": "gold_macro",
       "title": "Gold and silver extend gains as dollar eases, U.S.-China trade truce lifts Christmas Eve markets – Kitco AM Report - Kitco"
+    },
+    {
+      "time_th": "2026-12-24 22:34 TH",
+      "source": "gold_macro",
+      "title": "Gold heads for third straight weekly loss on Fed rate hike concerns - Reuters"
+    },
+    {
+      "time_th": "2026-12-24 22:34 TH",
+      "source": "gold_macro",
+      "title": "Gold rises as dollar eases; Fed rate hike concerns linger - CNBC"
     }
   ]
 }
