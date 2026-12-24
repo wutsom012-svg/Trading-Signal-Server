@@ -1,11 +1,6 @@
 {
-  "updated_th": "2026-12-25 01:49 TH",
+  "updated_th": "2026-12-25 04:04 TH",
   "items": [
-    {
-      "time_th": "2026-12-23 21:04 TH",
-      "source": "gold_macro",
-      "title": "Gold Holds Steady As Oil Prices Snap Five-day Rally - Nasdaq"
-    },
     {
       "time_th": "2026-12-23 22:49 TH",
       "source": "gold_macro",
@@ -150,6 +145,11 @@
       "time_th": "2026-12-25 01:49 TH",
       "source": "gold_macro",
       "title": "Gold heads for third straight weekly loss on Fed rate hike concerns - CNBC"
+    },
+    {
+      "time_th": "2026-12-25 04:04 TH",
+      "source": "gold_macro",
+      "title": "Gold and silver gain as U.S. dollar eases, equities rally in Christmas Eve trading – Kitco PM Report - Kitco"
     }
   ]
 }
