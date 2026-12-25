@@ -9,6 +9,9 @@ env:
   GOLD_FEE_PCT: "0.04"
 
 on:
+  schedule:
+    # Every 2 hours at :35 UTC (:35 UTC+7), staggered 30m away from HTF Sniper
+    - cron: "35 */2 * * *"
   workflow_dispatch:
     inputs:
       send_report:

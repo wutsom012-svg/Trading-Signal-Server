@@ -15,6 +15,7 @@ SCALP_STATE_FILE = BASE_DIR / "cache" / "scalp_state.json"
 HYBRID_STATE_FILE = BASE_DIR / "cache" / "hybrid_state.json"
 BOOM_STATE_FILE = BASE_DIR / "cache" / "boom_state.json"
 CRYPTO_BOOM_STATE_FILE = BASE_DIR / "cache" / "crypto_boom_state.json"
+HTF_SNIPER_STATE_FILE = BASE_DIR / "cache" / "htf_sniper_state.json"
 TRAILING_STATE_FILE = BASE_DIR / "cache" / "trailing_state.json"
 HEARTBEAT_STATE_FILE = BASE_DIR / "cache" / "heartbeat_state.json"
 CAUSE_EFFECT_DB_FILE = BASE_DIR / "cache" / "cause_effect_db.jsonl"
@@ -84,6 +85,8 @@ def _reset_symbol_cooldown(symbol: str, mode: str = ""):
         targets = (HYBRID_STATE_FILE,)
     elif m == "scalp":
         targets = (SCALP_STATE_FILE,)
+    elif m == "htf_sniper":
+        targets = (HTF_SNIPER_STATE_FILE,)
     else:
         targets = (SCALP_STATE_FILE, HYBRID_STATE_FILE)
     for state_file in targets:
