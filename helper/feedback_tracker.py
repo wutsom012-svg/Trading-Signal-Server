@@ -17,6 +17,7 @@ BOOM_STATE_FILE = BASE_DIR / "cache" / "boom_state.json"
 CRYPTO_BOOM_STATE_FILE = BASE_DIR / "cache" / "crypto_boom_state.json"
 TRAILING_STATE_FILE = BASE_DIR / "cache" / "trailing_state.json"
 HEARTBEAT_STATE_FILE = BASE_DIR / "cache" / "heartbeat_state.json"
+CAUSE_EFFECT_DB_FILE = BASE_DIR / "cache" / "cause_effect_db.jsonl"
 TELEMETRY_FILE = BASE_DIR / "lessons" / "trade_telemetry.jsonl"
 LESSONS_DIR = BASE_DIR / "lessons"
 WINS_FILE = LESSONS_DIR / "wins.json"
@@ -525,6 +526,83 @@ def _duckdb_analytics_lines(closed_df: pd.DataFrame) -> list[str]:
     return lines
 
 
+def _build_cause_effect_equity_summary(
+    db_path: Path | None = None,
+    start_balance: float | None = None,
+    risk_pct: float | None = None,
+) -> tuple[list[str], list[float], str | None]:
+    """Compute Cumulative R from cache/cause_effect_db.jsonl and build QuickChart URL (fail-open)."""
+    try:
+        target_db = db_path or CAUSE_EFFECT_DB_FILE
+        if not target_db.exists():
+            return [], [], None
+
+        cfg_bal, cfg_risk, _, _ = _get_paper_config("")
+        eff_start = float(start_balance) if (start_balance is not None and start_balance > 0) else cfg_bal
+        eff_risk_pct = float(risk_pct) if (risk_pct is not None and risk_pct > 0) else cfg_risk
+        base_risk_usd = max(eff_start * (eff_risk_pct / 100.0), 1e-6)
+
+        labels: list[str] = []
+        cum_r: list[float] = []
+        running_balance = eff_start
+        running_r = 0.0
+
+        for raw_line in target_db.read_text(encoding="utf-8").splitlines():
+            raw_line = raw_line.strip()
+            if not raw_line:
+                continue
+            try:
+                rec = json.loads(raw_line)
+            except Exception:
+                continue
+            if not isinstance(rec, dict):
+                continue
+
+            rec_type = str(rec.get("type") or "").upper().strip()
+            if rec_type and rec_type != "TRADE_OUTCOME":
+                continue
+
+            trade_r: float | None = None
+            for r_key in ("r_multiple", "pnl_r", "r"):
+                if rec.get(r_key) is not None:
+                    try:
+                        trade_r = float(rec[r_key])
+                        break
+                    except (TypeError, ValueError):
+                        pass
+
+            pnl_usd_val: float | None = None
+            if rec.get("pnl_usd") is not None:
+                try:
+                    pnl_usd_val = float(rec["pnl_usd"])
+                except (TypeError, ValueError):
+                    pnl_usd_val = None
+
+            if trade_r is None:
+                if pnl_usd_val is None:
+                    continue
+                risk_usd = max(running_balance * (eff_risk_pct / 100.0), base_risk_usd * 0.1, 1e-6)
+                trade_r = pnl_usd_val / risk_usd
+
+            if pnl_usd_val is not None:
+                running_balance = max(0.0, running_balance + pnl_usd_val)
+
+            running_r = round(running_r + trade_r, 2)
+            logged_at = str(rec.get("logged_at") or "").strip()
+            lbl = logged_at[5:10] if len(logged_at) >= 10 and logged_at[4] == "-" and logged_at[7] == "-" else f"#{len(cum_r) + 1}"
+            labels.append(lbl)
+            cum_r.append(running_r)
+
+        if not cum_r:
+            return [], [], None
+
+        from helper.public_market_context import build_quickchart_equity_url
+        chart_url = build_quickchart_equity_url(labels, cum_r)
+        return labels, cum_r, chart_url
+    except Exception:
+        return [], [], None
+
+
 def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_balance: float) -> Path | None:
     """Build structured .txt report with QuantStats metrics, DuckDB SQL, Breakeven audit, and wins/losses."""
     try:
@@ -567,6 +645,14 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
 
         be_saved_cnt = sum(1 for item in losses_list if item.get("be_would_save"))
 
+        equity_curve_line = None
+        try:
+            _, ce_cum_r, ce_chart_url = _build_cause_effect_equity_summary(start_balance=start_balance)
+            if ce_chart_url and ce_cum_r:
+                equity_curve_line = f"Equity Curve (Cum R): {ce_cum_r[-1]:+.2f}R ({len(ce_cum_r)} trades) | {ce_chart_url}"
+        except Exception:
+            equity_curve_line = None
+
         now_str = datetime.now(TH_TZ).strftime("%Y-%m-%d %H:%M:%S TH")
         lines = [
             "============================================================",
@@ -577,9 +663,13 @@ def _generate_ai_review_report(df: pd.DataFrame, start_balance: float, current_b
             f"Total Fees Paid     : -${total_fee:.2f}",
             f"QuantStats Metrics  : Profit Factor {profit_factor} | Payoff {payoff_ratio} | MaxDD {max_dd_pct}% | Half-Kelly {half_kelly_pct}%",
             f"Breakeven Audit     : {be_saved_cnt} LOSS trade(s) reached >=55% TP before reversing",
+        ]
+        if equity_curve_line:
+            lines.append(equity_curve_line)
+        lines.extend([
             "",
             "--- PERFORMANCE BY SYMBOL & TIMEFRAME ---",
-        ]
+        ])
 
         if not closed_df.empty:
             for (sym, tf), sub in closed_df.groupby(["symbol", "interval"]):
@@ -713,6 +803,12 @@ def _maybe_send_daily_heartbeat(
         f"💰 พอร์ตจำลอง: ${current_balance:.2f} ({net_usd:+.2f}$ จาก ${start_balance:.0f})\n"
         f"📊 สะสมทั้งหมด: {wins_n}W / {losses_n}L / {be_n}BE / {to_n}TO"
     )
+    try:
+        _, ce_cum_r, ce_chart_url = _build_cause_effect_equity_summary(start_balance=start_balance)
+        if ce_chart_url and ce_cum_r:
+            msg += f"\n📈 Equity Curve ({len(ce_cum_r)} ไม้ | {ce_cum_r[-1]:+.2f}R): {ce_chart_url}"
+    except Exception:
+        pass
     sent = send_feedback_telegram(msg, None, override_token, override_chat_id)
     if sent:
         HEARTBEAT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)

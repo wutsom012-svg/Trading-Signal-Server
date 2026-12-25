@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -120,13 +121,36 @@ def get_session_badge(dt_th: datetime) -> str:
     return "⏸️ เช้าเอเชีย(รอ14:00)"
 
 
+def _append_shadow_context(text: str) -> str:
+    """Append 1-line Shadow Context (USD/THB, US Holiday, opt-in Finlight) fail-open."""
+    try:
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        if not (os.environ.get("FINLIGHT_API_KEY") or "").strip():
+            fl_key = _resolve_env(("FINLIGHT_API_KEY",))
+            if fl_key:
+                os.environ["FINLIGHT_API_KEY"] = fl_key
+        from helper.public_market_context import format_shadow_context_line
+        ctx_line = format_shadow_context_line()
+        if ctx_line:
+            return f"{text}\n{ctx_line}"
+    except Exception:
+        pass
+    return text
+
+
 def send_tg_alert(text: str, enabled: bool, token: str, chat_id: str) -> bool:
     if not enabled or not token or not chat_id:
         return False
     try:
+        final_text = _append_shadow_context(text)
+    except Exception:
+        final_text = text
+    try:
         r = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            data={"chat_id": chat_id, "text": text[:4000]},
+            data={"chat_id": chat_id, "text": final_text[:4000]},
             timeout=10,
         )
         return r.status_code == 200
