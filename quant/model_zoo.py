@@ -11,8 +11,25 @@ try:
         HistGradientBoostingRegressor,
         RandomForestRegressor,
     )
-    from sklearn.linear_model import Ridge
-    from sklearn.linear_model import SGDRegressor, PassiveAggressiveRegressor
+    from sklearn.linear_model import Ridge, SGDRegressor
+    try:
+        from sklearn.linear_model import PassiveAggressiveRegressor
+    except ImportError:
+        class PassiveAggressiveRegressor(SGDRegressor):
+            """Compatibility wrapper for scikit-learn >= 1.8 where PassiveAggressiveRegressor was removed."""
+
+            def __init__(self, *, C=1.0, epsilon=0.1, max_iter=1000, tol=1e-3, random_state=None, **kwargs):
+                super().__init__(
+                    loss="epsilon_insensitive",
+                    penalty=None,
+                    learning_rate="pa1",
+                    eta0=C,
+                    epsilon=epsilon,
+                    max_iter=max_iter,
+                    tol=tol,
+                    random_state=random_state,
+                    **kwargs,
+                )
     from sklearn.neighbors import KNeighborsRegressor
     from sklearn.svm import SVR
     from sklearn.ensemble import (

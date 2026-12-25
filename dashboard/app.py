@@ -1,4 +1,4 @@
-"""Local web control panel for live trading analysis and backtests.
+r"""Local web control panel for live trading analysis and backtests.
 
 Run from the project root with: .\.venv\Scripts\python.exe dashboard\app.py
 """

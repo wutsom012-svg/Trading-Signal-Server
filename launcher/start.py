@@ -97,9 +97,8 @@ def main():
         "--conf", "0.55", "--cooldown", "20", "--sleep", "45", "--quant",
     ]
     news_cmd = [
-        sys.executable, "-u", "news_watcher.py", "-s", *symbols,
-        "--provider", "auto", "--interval", news_tf, "--higher-tf", "4h", "1d",
-        "--conf", "0.62", "--gain", "1.20", "--sleep", "300", "--quant",
+        sys.executable, "-u", "boom_hunter.py", "-s", symbols[0],
+        "--interval", news_tf, "--cooldown", "360",
     ]
     hybrid_cmd = [
         sys.executable, "-u", "hybrid_watcher.py", "-s", *symbols,
@@ -107,13 +106,18 @@ def main():
         "--conf", "0.58", "--gain", "0.40", "--sleep", "60", "--quant",
     ]
 
-    for c in (scalp_cmd, news_cmd, hybrid_cmd):
+    for c in (scalp_cmd, hybrid_cmd):
         if sig_choice == "2":
             c.append("--dry-run")
         elif sig_choice == "3":
             c.extend(["--mode", "once", "--force"])
         else:
             c.extend(["--mode", "loop"])
+
+    if sig_choice == "2":
+        news_cmd.append("--dry-run")
+    elif sig_choice == "3":
+        news_cmd.append("--force")
 
     if mode == "1":
         subprocess.run(scalp_cmd)

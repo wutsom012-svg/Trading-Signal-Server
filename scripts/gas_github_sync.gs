@@ -19,6 +19,11 @@ const SYNC_FILES = [
   "cache/trailing_state.json",
   "cache/boom_state.json",
   "cache/crypto_boom_state.json",
+  "cache/hybrid_state.json",
+  "cache/momentum_session_state.json",
+  "cache/risk_guard_state.json",
+  "cache/pending_live_signals.json",
+  "cache/trade_lessons.json",
   "cache/news_intel.json",
   "cache/heartbeat_state.json",
 ];
@@ -123,6 +128,8 @@ function syncGitHubToDrive() {
   for (const k of [
     "cache/trailing_state.json",
     "cache/heartbeat_state.json",
+    "cache/momentum_session_state.json",
+    "cache/risk_guard_state.json",
     "cache/boom_state.json",
     "cache/crypto_boom_state.json",
     "cache/news_intel.json",

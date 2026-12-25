@@ -443,7 +443,7 @@ def test_extension_catalog_lists_plugins_and_documented_skills():
         assert ('preprocessor', 'fibonacci') in entries
         assert ('preprocessor', 'price_change') in entries
         assert {name for kind, name in entries if kind == 'preprocessor'} == {
-            'none', 'fibonacci', 'price_change'
+            'none', 'fibonacci', 'price_change', 'market_context'
         }
         assert ('skill', 'default') in entries
         assert 'General market-analysis guidance' in entries[('skill', 'default')]['description']
@@ -738,6 +738,7 @@ def test_launch_resets_total_progress_at_start_of_new_test():
 
     try:
         monkeypatch = __import__('pytest').MonkeyPatch()
+        monkeypatch.setenv('OPENROUTER_API_KEY', 'test-key')
         monkeypatch.setattr(dashboard_app.subprocess, 'Popen', fake_popen)
         result, _ = dashboard_app.launch({
             'symbols': 'BTCUSDT,ETHUSDT',

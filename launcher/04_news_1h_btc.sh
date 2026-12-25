@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.."
-python news_watcher.py -s BTCUSDT --provider auto --interval 1h --higher-tf 4h 1d --conf 0.62 --gain 1.20 --mode loop --sleep 300 --quant
+# news_watcher.py ถูกย้ายไป archive/news_radar_v156/ แล้ว — ใช้ boom_hunter.py (Macro Boom + News Intel) แทน
+python boom_hunter.py -s XAUUSD --interval 1h --cooldown 360

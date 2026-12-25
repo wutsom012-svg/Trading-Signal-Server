@@ -211,7 +211,10 @@ def send_feedback_telegram(message: str, chart_path: Path | None = None, overrid
         else:
             url = f"https://api.telegram.org/bot{token}/sendMessage"
             res = requests.post(url, data={"chat_id": chat_id, "text": message}, timeout=15)
-        return res.status_code == 200
+        if res.status_code != 200:
+            print(f"⚠️ Telegram Feedback API error ({res.status_code}): {res.text[:300]}")
+            return False
+        return True
     except Exception as e:
         print(f"⚠️ ส่ง Telegram Feedback ไม่สำเร็จ: {e}")
         return False
