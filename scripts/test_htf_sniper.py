@@ -220,49 +220,174 @@ def test_thinking_router_parsing_and_failsafe():
     assert tr.parse_committee_json('{"decision": "APPROVE", "conviction": 150, "devils_advocate": "x", "reasons": ["a"], "macro_alignment": "OK"}') is None
     assert tr.parse_committee_json("not json at all") is None
 
-    # 4. Cascade fallback: 2.5-pro (429) -> 2.5-flash (400) -> 3.1-flash-lite (200)
+    # 4. Verify exact cascade order & absence of gemini-2.5-pro
+    cascade_models = [m for m, _ in tr.MODEL_CASCADE]
+    assert cascade_models == ["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash"], cascade_models
+    assert "gemini-2.5-pro" not in cascade_models
+
     fake_secret = "AIzaSyFAKE_TEST_SECRET_KEY_1234567890"
+    dead_secret = "AIzaSyDEAD_401_SECRET_KEY_0987654321"
     calls = []
 
     class FakeResp:
-        def __init__(self, code: int, body: dict | None = None):
+        def __init__(self, code: int, body: dict | None = None, text: str = ""):
             self.status_code = code
             self._body = body or {}
+            self.text = text
 
         def json(self):
             return self._body
 
     def fake_post(url, json=None, timeout=None):
-        calls.append(url)
-        if "gemini-2.5-pro" in url:
+        calls.append((url, dict(json or {})))
+        if "gemini-4-helium" in url:
             return FakeResp(429)
-        if "gemini-2.5-flash" in url:
-            return FakeResp(400)
-        return FakeResp(200, {
-            "candidates": [{
-                "content": {
-                    "parts": [{
-                        "text": '{"decision":"APPROVE","conviction":84,"devils_advocate":"อาจโดนไส้ข่าว","reasons":["ข้อ1","ข้อ2","ข้อ3"],"macro_alignment":"ALIGNED"}'
-                    }]
-                }
-            }]
-        })
+        if "gemini-3.8-flash" in url:
+            gen_cfg = (json or {}).get("generationConfig", {})
+            if "thinkingConfig" in gen_cfg:
+                return FakeResp(400, text="Invalid JSON payload: thinkingConfig is not supported")
+            return FakeResp(200, {
+                "candidates": [{
+                    "content": {
+                        "parts": [{
+                            "text": '{"decision":"APPROVE","conviction":84,"devils_advocate":"อาจโดนไส้ข่าว","reasons":["ข้อ1","ข้อ2","ข้อ3"],"macro_alignment":"ALIGNED"}'
+                        }]
+                    }
+                }]
+            })
+        return FakeResp(500)
 
     buf = io.StringIO()
     with mock.patch("engine.thinking_router.requests.post", side_effect=fake_post), contextlib.redirect_stdout(buf):
         verdict, mdl = tr.run_thinking_committee("test prompt", keys=[fake_secret])
     assert verdict is not None and verdict["decision"] == "APPROVE"
-    assert mdl == "gemini-3.1-flash-lite"
-    assert len(calls) == 3
+    assert mdl == "gemini-3.8-flash"
+    # 1) gemini-4-helium (429), 2) gemini-3.8-flash with thinkingConfig (400), 3) gemini-3.8-flash without thinkingConfig (200)
+    assert len(calls) == 3, f"Expected 3 calls, got {len(calls)}"
+    assert "thinkingConfig" in calls[1][1].get("generationConfig", {})
+    assert "thinkingConfig" not in calls[2][1].get("generationConfig", {})
     assert fake_secret not in buf.getvalue(), "API key leaked in logs!"
 
-    # 5. Total failure -> fail-safe (None, "") and zero key leakage
+    # 5. Dead-key skipping: HTTP 401 key is skipped on all subsequent models
+    calls_401 = []
+
+    def fake_post_401(url, json=None, timeout=None):
+        calls_401.append(url)
+        if dead_secret in url:
+            return FakeResp(401, text="API key not valid")
+        if "gemini-2.5-flash" in url:
+            return FakeResp(200, {
+                "candidates": [{
+                    "content": {
+                        "parts": [{
+                            "text": '{"decision":"REJECT","conviction":60,"devils_advocate":"ต้านแข็ง","reasons":["ข้อ1"],"macro_alignment":"NEUTRAL"}'
+                        }]
+                    }
+                }]
+            })
+        return FakeResp(503)
+
+    buf_401 = io.StringIO()
+    with mock.patch("engine.thinking_router.requests.post", side_effect=fake_post_401), contextlib.redirect_stdout(buf_401):
+        v401, m401 = tr.run_thinking_committee("test prompt", keys=[dead_secret, fake_secret])
+    assert v401 is not None and v401["decision"] == "REJECT"
+    assert m401 == "gemini-2.5-flash"
+    dead_calls = [u for u in calls_401 if dead_secret in u]
+    assert len(dead_calls) == 1, f"HTTP 401 key should be attempted only once, got {len(dead_calls)}: {dead_calls}"
+    assert "HTTP 401 — skipping key for rest of run" in buf_401.getvalue()
+    assert dead_secret not in buf_401.getvalue() and fake_secret not in buf_401.getvalue(), "API key leaked in logs!"
+
+    # 6. Total failure -> fail-safe (None, "") and zero key leakage
     buf2 = io.StringIO()
     with mock.patch("engine.thinking_router.requests.post", side_effect=RuntimeError(f"boom key={fake_secret}")), contextlib.redirect_stdout(buf2):
         verdict_fail, mdl_fail = tr.run_thinking_committee("test prompt", keys=[fake_secret])
     assert verdict_fail is None and mdl_fail == ""
     assert fake_secret not in buf2.getvalue(), "API key leaked in exception logs!"
     print("✅ test_thinking_router_parsing_and_failsafe")
+
+
+def test_no_state_mutation_on_non_trade():
+    df_4h = _make_uptrend_df(n=100, start=2500.0, step=6.0)
+    df_1d = _make_uptrend_df(n=100, start=2300.0, step=12.0)
+    df_1h_flat = _make_sideways_df(n=100)
+    df_1h_ok = _make_uptrend_df(n=100, start=2600.0, step=3.0, pullback_closed=True)
+    ok_time = datetime(2026, 12, 25, 15, 5, tzinfo=TH_TZ)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_state = Path(tmpdir) / "htf_sniper_state.json"
+        tmp_skipped = Path(tmpdir) / "htf_sniper_skipped.jsonl"
+
+        orig_save = hs.save_state
+        orig_log_skipped = hs.log_skipped
+        with (
+            mock.patch.object(hs, "STATE_FILE", tmp_state),
+            mock.patch.object(hs, "SKIPPED_LOG_FILE", tmp_skipped),
+            mock.patch.object(hs, "now_th", return_value=ok_time),
+            mock.patch.object(hs, "check_open_positions", return_value=(True, "OK")),
+            mock.patch.object(hs, "save_state", side_effect=lambda st, **kw: orig_save(st, state_file=tmp_state)) as spy_save,
+            mock.patch.object(hs, "log_skipped", side_effect=lambda rec, **kw: orig_log_skipped(rec, skipped_file=tmp_skipped)),
+        ):
+            # Case A: Stage 1 Veto -> must NOT create/modify state file
+            with mock.patch.object(hs, "fetch_mtf_candles", return_value=(df_1h_flat, df_4h, df_1d)):
+                res_v = hs.run_symbol("XAUUSD", state={"last_sent_ts": {}, "last_analyzed_bar": {}}, usd_red_news=[], dry_run=False)
+            assert res_v["status"] == "STAGE1_SKIP"
+            assert not tmp_state.exists(), "State file should not be created on Stage 1 Veto"
+            assert spy_save.call_count == 0
+
+            # Case B: Stage 2 AI Reject -> must NOT create/modify state file
+            fake_reject = {
+                "decision": "REJECT",
+                "conviction": 55,
+                "devils_advocate": "แนวต้านใกล้",
+                "reasons": ["ไม่คุ้มเสี่ยง"],
+                "macro_alignment": "CONFLICTED",
+            }
+            with (
+                mock.patch.object(hs, "fetch_mtf_candles", return_value=(df_1h_ok, df_4h, df_1d)),
+                mock.patch.object(hs, "assemble_dossier", return_value={}),
+                mock.patch("engine.thinking_router.run_thinking_committee", return_value=(fake_reject, "gemini-3.8-flash")),
+            ):
+                res_r = hs.run_symbol("XAUUSD", state={"last_sent_ts": {}, "last_analyzed_bar": {}}, usd_red_news=[], dry_run=False)
+            assert res_r["status"] == "STAGE2_SKIP"
+            assert not tmp_state.exists(), "State file should not be created on Stage 2 AI Reject"
+            assert spy_save.call_count == 0
+            assert tmp_skipped.exists(), "Rejected setup should still append to local skipped jsonl"
+    print("✅ test_no_state_mutation_on_non_trade")
+
+
+def test_github_step_summary_writer():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        summary_file = Path(tmpdir) / "step_summary.md"
+        sample_results = [
+            {
+                "symbol": "XAUUSD",
+                "time_th": "2026-12-25 15:05",
+                "trend_4h": "UP",
+                "stage1": "VETO",
+                "adx_rsi": "14.2 / 51.0",
+                "model": "-",
+                "decision": "-",
+                "action": "VETO (VETO_LOW_ADX_1H)",
+            },
+            {
+                "symbol": "BTCUSDT",
+                "time_th": "2026-12-25 15:05",
+                "trend_4h": "UP",
+                "stage1": "PASS",
+                "adx_rsi": "28.4 / 56.2",
+                "model": "gemini-4-helium",
+                "decision": "REJECT / 62",
+                "action": "SKIP (AI_REJECTED)",
+            },
+        ]
+        with mock.patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary_file)}):
+            ok = hs.write_github_step_summary(sample_results)
+        assert ok is True
+        content = summary_file.read_text(encoding="utf-8")
+        assert "| Symbol | Time (TH) | 4H Trend | Stage 1 | ADX / RSI | Stage 2 Model | Decision / Conviction | Action |" in content
+        assert "| XAUUSD | 2026-12-25 15:05 | UP | VETO | 14.2 / 51.0 | - | - | VETO (VETO_LOW_ADX_1H) |" in content
+        assert "| BTCUSDT | 2026-12-25 15:05 | UP | PASS | 28.4 / 56.2 | gemini-4-helium | REJECT / 62 | SKIP (AI_REJECTED) |" in content
+    print("✅ test_github_step_summary_writer")
 
 
 def test_feedback_tracker_htf_cooldown_reset():
@@ -300,6 +425,8 @@ if __name__ == "__main__":
     test_stage1_pass_and_no_lookahead()
     test_stage1_vetoes()
     test_thinking_router_parsing_and_failsafe()
+    test_no_state_mutation_on_non_trade()
+    test_github_step_summary_writer()
     test_feedback_tracker_htf_cooldown_reset()
     test_cli_dry_run()
     print("\n🎉 ALL V20 HTF SNIPER TESTS PASSED!")

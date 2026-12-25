@@ -21,7 +21,6 @@ for target in \
   cache/boom_state.json \
   cache/crypto_boom_state.json \
   cache/htf_sniper_state.json \
-  cache/htf_sniper_skipped.jsonl \
   cache/trailing_state.json \
   cache/news_intel.json \
   cache/momentum_session_state.json \

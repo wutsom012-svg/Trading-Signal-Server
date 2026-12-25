@@ -143,6 +143,7 @@ cache/
 !cache/
 cache/*
 !cache/saved_configs.json
+cache/htf_sniper_skipped.jsonl
 backtest_results/
 backtest_results/**
 **/backtest_results/

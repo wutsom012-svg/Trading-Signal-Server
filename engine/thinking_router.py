@@ -15,10 +15,19 @@ from engine.free_llm_router import API_BASE_DEFAULT, get_free_gemini_keys, mask_
 
 TH_TZ = timezone(timedelta(hours=7))
 
-# Ordered model cascade: Thinking models first -> lightweight JSON fallback
+# Ordered Gemini Free model cascade: Thinking models first -> proven HTTP 200 fallback
 MODEL_CASCADE: tuple[tuple[str, dict[str, Any]], ...] = (
     (
-        "gemini-2.5-pro",
+        "gemini-4-helium",
+        {
+            "temperature": 0.2,
+            "maxOutputTokens": 8192,
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingBudget": 4096},
+        },
+    ),
+    (
+        "gemini-3.8-flash",
         {
             "temperature": 0.2,
             "maxOutputTokens": 8192,
@@ -33,14 +42,6 @@ MODEL_CASCADE: tuple[tuple[str, dict[str, Any]], ...] = (
             "maxOutputTokens": 8192,
             "responseMimeType": "application/json",
             "thinkingConfig": {"thinkingBudget": 4096},
-        },
-    ),
-    (
-        "gemini-3.1-flash-lite",
-        {
-            "temperature": 0.2,
-            "maxOutputTokens": 2048,
-            "responseMimeType": "application/json",
         },
     ),
 )
@@ -163,6 +164,10 @@ def _call_gemini_model(
     resp = requests.post(url, json=payload, timeout=timeout)
     status = resp.status_code
     if status != 200:
+        if status == 400:
+            err_body = str(getattr(resp, "text", "") or "").strip()
+            if err_body:
+                return None, status, f"HTTP {status}: {err_body[:140]}"
         return None, status, f"HTTP {status}"
 
     try:
@@ -186,9 +191,9 @@ def run_thinking_committee(
     """Run Gemini Free Thinking cascade across rotated keys.
 
     Cascade:
-      1. gemini-2.5-pro (thinkingBudget=4096)
-      2. gemini-2.5-flash (thinkingBudget=4096)
-      3. gemini-3.1-flash-lite (standard JSON fallback)
+      1. gemini-4-helium (thinkingBudget=4096, HTTP 400 fallback without thinkingConfig)
+      2. gemini-3.8-flash (thinkingBudget=4096, HTTP 400 fallback without thinkingConfig)
+      3. gemini-2.5-flash (thinkingBudget=4096, HTTP 400 fallback without thinkingConfig)
 
     Returns (parsed_verdict, model_name) on success, or (None, "") on total failure.
     Never leaks raw API keys in logs.
@@ -226,6 +231,31 @@ def run_thinking_committee(
                 )
                 continue
 
+            # If endpoint rejects thinkingConfig with HTTP 400, retry once without thinkingConfig on the same model/key
+            if status == 400 and "thinkingConfig" in gen_config and "thinking" in err.lower():
+                no_think_cfg = {k: v for k, v in gen_config.items() if k != "thinkingConfig"}
+                print(
+                    f"ℹ️ [ThinkingRouter] {_now_th_str()} {model} (K#{key_idx}/{len(key_pool)}) "
+                    f"HTTP 400 thinkingConfig — retrying once without thinkingConfig",
+                    flush=True,
+                )
+                try:
+                    verdict, status, err = _call_gemini_model(
+                        api_key=api_key,
+                        model=model,
+                        gen_config=no_think_cfg,
+                        prompt=prompt,
+                        timeout=timeout,
+                    )
+                except Exception as ex:
+                    safe_err = _sanitize_error(ex, key_pool)
+                    print(
+                        f"⚠️ [ThinkingRouter] {_now_th_str()} {model} (K#{key_idx} {mask_key(api_key)}) "
+                        f"retry error: {safe_err}",
+                        flush=True,
+                    )
+                    continue
+
             dt = time.monotonic() - t0
             if verdict is not None:
                 print(
@@ -235,6 +265,15 @@ def run_thinking_committee(
                 )
                 return verdict, model
 
+            if status == 401:
+                dead_keys.add(api_key)
+                print(
+                    f"⚠️ [ThinkingRouter] {_now_th_str()} {model} (K#{key_idx}/{len(key_pool)}) "
+                    f"HTTP 401 — skipping key for rest of run",
+                    flush=True,
+                )
+                continue
+
             safe_err = _sanitize_error(err, key_pool)
             print(
                 f"⚠️ [ThinkingRouter] {_now_th_str()} {model} (K#{key_idx}/{len(key_pool)}) "
@@ -242,12 +281,9 @@ def run_thinking_committee(
                 flush=True,
             )
 
-            if status in (401, 403):
+            if status == 403:
                 dead_keys.add(api_key)
                 continue
-            if status == 400 and "thinkingConfig" in gen_config:
-                # Thinking config rejected by endpoint -> drop immediately to next model in cascade
-                break
 
     print(f"❌ [ThinkingRouter] {_now_th_str()} ทุกโมเดล/คีย์ล้มเหลว -> Fail-Safe REJECT", flush=True)
     return None, ""

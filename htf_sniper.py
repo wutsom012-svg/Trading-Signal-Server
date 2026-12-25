@@ -793,6 +793,7 @@ def run_symbol(
 ) -> dict[str, Any]:
     """Run full 2-stage V20 HTF Sniper pipeline for a single symbol."""
     sym_u = symbol.upper().strip()
+    run_time_th = now_th().strftime("%Y-%m-%d %H:%M")
     print("-" * 68, flush=True)
     print(f"🔎 [V20 HTF Sniper] {now_th_str()} | {sym_u} (dry_run={dry_run}, force={force})", flush=True)
 
@@ -812,7 +813,18 @@ def run_symbol(
     except Exception as ex:
         msg = f"DATA_FETCH_ERROR: {ex}"
         print(f"⚠️ [HTF Sniper] {now_th_str()} {sym_u} {msg}", flush=True)
-        return {"symbol": sym_u, "status": "ERROR", "reason": msg}
+        return {
+            "symbol": sym_u,
+            "time_th": run_time_th,
+            "trend_4h": "-",
+            "stage1": "ERROR",
+            "adx_rsi": "- / -",
+            "model": "-",
+            "decision": "-",
+            "action": f"ERROR ({msg[:60]})",
+            "status": "ERROR",
+            "reason": msg,
+        }
 
     stage1 = evaluate_stage1(
         symbol=sym_u,
@@ -829,9 +841,11 @@ def run_symbol(
 
     m1h = stage1.get("metrics_1h") or {}
     m4h = stage1.get("metrics_4h") or {}
+    trend_4h_lbl = str(m4h.get("trend_dir") or "-")
+    adx_rsi_lbl = f"{m1h.get('adx14', '-')} / {m1h.get('rsi14', '-')}"
     candle_time = str(m1h.get("candle_time") or "")
     print(
-        f"📐 [Stage 1] {sym_u} bar={candle_time} | 4H={m4h.get('trend_dir')} | 1D={stage1.get('alignment_1d')} | "
+        f"📐 [Stage 1] {sym_u} bar={candle_time} | 4H={trend_4h_lbl} | 1D={stage1.get('alignment_1d')} | "
         f"1H close={m1h.get('close')} ADX={m1h.get('adx14')} RSI={m1h.get('rsi14')} | "
         f"setup={stage1.get('setup_type')} | result={stage1.get('reason')}",
         flush=True,
@@ -839,13 +853,35 @@ def run_symbol(
 
     if not stage1["passed"]:
         print(f"😴 [Stage 1 VETO] {sym_u} -> ไม่เรียก LLM (ประหยัดโควต้า 100%)", flush=True)
-        return {"symbol": sym_u, "status": "STAGE1_SKIP", "reason": stage1["reason"]}
+        return {
+            "symbol": sym_u,
+            "time_th": run_time_th,
+            "trend_4h": trend_4h_lbl,
+            "stage1": "VETO",
+            "adx_rsi": adx_rsi_lbl,
+            "model": "-",
+            "decision": "-",
+            "action": f"VETO ({stage1['reason'][:80]})",
+            "status": "STAGE1_SKIP",
+            "reason": stage1["reason"],
+        }
 
     # Avoid re-running Gemini on the exact same closed 1H bar unless --force
     if not force and candle_time and (state.get("last_analyzed_bar") or {}).get(sym_u) == candle_time:
         reason = f"ALREADY_ANALYZED_BAR ({candle_time})"
         print(f"⏭️ [HTF Sniper] {sym_u} {reason} -> ข้ามเพื่อไม่เผาคีย์ซ้ำ", flush=True)
-        return {"symbol": sym_u, "status": "DUPLICATE_BAR", "reason": reason}
+        return {
+            "symbol": sym_u,
+            "time_th": run_time_th,
+            "trend_4h": trend_4h_lbl,
+            "stage1": "PASS",
+            "adx_rsi": adx_rsi_lbl,
+            "model": "-",
+            "decision": "-",
+            "action": f"SKIP ({reason})",
+            "status": "DUPLICATE_BAR",
+            "reason": reason,
+        }
 
     # Stage 2: Gemini Deep Thinking Committee
     from engine.thinking_router import run_thinking_committee
@@ -854,12 +890,13 @@ def run_symbol(
     prompt = build_cro_prompt(sym_u, stage1, dossier)
     verdict, model_name = run_thinking_committee(prompt, timeout=35.0)
 
-    if not dry_run and candle_time:
-        state.setdefault("last_analyzed_bar", {})[sym_u] = candle_time
-        save_state(state)
-
     levels = stage1["levels"]
     execute_ok, gate_reason = should_execute_trade(verdict, float(levels["rr"]))
+    model_lbl = model_name or "-"
+    if isinstance(verdict, dict):
+        decision_lbl = f"{str(verdict.get('decision', '-')).upper()} / {verdict.get('conviction', '-')}"
+    else:
+        decision_lbl = "UNAVAILABLE / -"
 
     if not execute_ok:
         print(f"🛡️ [Stage 2 GATE] {sym_u} ไม่ผ่านเกณฑ์ ({gate_reason}) -> บันทึกเงียบลง skipped log", flush=True)
@@ -874,7 +911,18 @@ def run_symbol(
                 "gate_reason": gate_reason,
                 "verdict": verdict,
             })
-        return {"symbol": sym_u, "status": "STAGE2_SKIP", "reason": gate_reason}
+        return {
+            "symbol": sym_u,
+            "time_th": run_time_th,
+            "trend_4h": trend_4h_lbl,
+            "stage1": "PASS",
+            "adx_rsi": adx_rsi_lbl,
+            "model": model_lbl,
+            "decision": decision_lbl,
+            "action": f"SKIP ({gate_reason})",
+            "status": "STAGE2_SKIP",
+            "reason": gate_reason,
+        }
 
     now_tag = now_th().strftime("%Y%m%d_%H%M%S")
     ref_id = f"REF-HTF-1H-{now_tag}"
@@ -883,7 +931,18 @@ def run_symbol(
 
     if dry_run:
         print("🧪 [DRY RUN] ไม่ส่ง Telegram, ไม่วาดชาร์ตลงดิสก์, ไม่บันทึก state/CSV", flush=True)
-        return {"symbol": sym_u, "status": "DRY_RUN_APPROVED", "ref_id": ref_id}
+        return {
+            "symbol": sym_u,
+            "time_th": run_time_th,
+            "trend_4h": trend_4h_lbl,
+            "stage1": "PASS",
+            "adx_rsi": adx_rsi_lbl,
+            "model": model_lbl,
+            "decision": decision_lbl,
+            "action": f"DRY_RUN_APPROVED ({ref_id})",
+            "status": "DRY_RUN_APPROVED",
+            "ref_id": ref_id,
+        }
 
     chart_path = BASE_DIR / "charts" / "htf_sniper" / "1h" / sym_u / f"{ref_id}_{sym_u}_{stage1['side']}.png"
     rendered = draw_sniper_chart(df_1h, chart_path, ref_id, sym_u, stage1["side"], levels, verdict["conviction"])
@@ -900,10 +959,68 @@ def run_symbol(
     )
     send_telegram_alert(caption, rendered)
 
+    # Persist state ONLY when a trade is actually executed (no non-trade commit spam)
     state.setdefault("last_sent_ts", {})[sym_u] = time.time()
+    if candle_time:
+        state.setdefault("last_analyzed_bar", {})[sym_u] = candle_time
     save_state(state)
     print(f"✅ [V20 HTF Sniper] เปิดไม้ {ref_id} ({sym_u} {stage1['side']}) เรียบร้อย!", flush=True)
-    return {"symbol": sym_u, "status": "EXECUTED", "ref_id": ref_id}
+    return {
+        "symbol": sym_u,
+        "time_th": run_time_th,
+        "trend_4h": trend_4h_lbl,
+        "stage1": "PASS",
+        "adx_rsi": adx_rsi_lbl,
+        "model": model_lbl,
+        "decision": decision_lbl,
+        "action": f"EXECUTED ({ref_id})",
+        "status": "EXECUTED",
+        "ref_id": ref_id,
+    }
+
+
+def _md_cell(val: Any) -> str:
+    return str(val if val is not None else "-").replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip() or "-"
+
+
+def write_github_step_summary(results: list[dict[str, Any]], summary_path: str | None = None) -> bool:
+    """Append a readable Markdown audit table to $GITHUB_STEP_SUMMARY (if configured)."""
+    target = (summary_path if summary_path is not None else os.getenv("GITHUB_STEP_SUMMARY", "")).strip()
+    if not target:
+        return False
+
+    lines = [
+        f"### V20 HTF Sniper Run Summary ({now_th_str()})",
+        "",
+        "| Symbol | Time (TH) | 4H Trend | Stage 1 | ADX / RSI | Stage 2 Model | Decision / Conviction | Action |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for r in results:
+        lines.append(
+            "| "
+            + " | ".join([
+                _md_cell(r.get("symbol", "-")),
+                _md_cell(r.get("time_th", "-")),
+                _md_cell(r.get("trend_4h", "-")),
+                _md_cell(r.get("stage1", "-")),
+                _md_cell(r.get("adx_rsi", "-")),
+                _md_cell(r.get("model", "-")),
+                _md_cell(r.get("decision", "-")),
+                _md_cell(r.get("action") or r.get("status", "-")),
+            ])
+            + " |"
+        )
+    lines.append("")
+
+    try:
+        out_file = Path(target)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        with out_file.open("a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        return True
+    except Exception as ex:
+        print(f"⚠️ [HTF Sniper] {now_th_str()} เขียน GITHUB_STEP_SUMMARY ไม่สำเร็จ: {ex}", flush=True)
+        return False
 
 
 def run_htf_sniper(symbols: list[str], dry_run: bool = False, force: bool = False) -> list[dict[str, Any]]:
@@ -926,6 +1043,9 @@ def run_htf_sniper(symbols: list[str], dry_run: bool = False, force: bool = Fals
     for sym in symbols:
         res = run_symbol(sym, state=state, usd_red_news=usd_red_news, dry_run=dry_run, force=force)
         results.append(res)
+
+    if not dry_run:
+        write_github_step_summary(results)
     return results
 
 
