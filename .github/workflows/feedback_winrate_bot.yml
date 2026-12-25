@@ -42,6 +42,7 @@ jobs:
           BOOM_CHAT_ID: ${{ secrets.BOOM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FINLIGHT_API_KEY: ${{ secrets.FINLIGHT_API_KEY }}
           PORTFOLIO_USDT: ${{ env.PORTFOLIO_USDT }}
           RISK_PCT: ${{ env.RISK_PCT }}
           TRADE_LEVERAGE: ${{ env.TRADE_LEVERAGE }}
