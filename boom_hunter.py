@@ -338,7 +338,7 @@ def send_boom_telegram(caption: str, chart_path: Path | None) -> bool:
 
 def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins: int = 360, force: bool = False, dry_run: bool = False):
     from crypto_data.getter import Config as GetterConfig, get_candles
-    from engine.gold_pro_signals import analyze_gold_pro
+    from engine.gold_pro_signals import analyze_gold_pro, check_usd_high_impact_news
     from engine.macro_radar import get_world_snapshot
     from engine.oracle_debate import _parallel_oracle_json, _save_oracle_meta
     from engine.cause_effect_memory import recall_relevant_lessons
@@ -347,6 +347,18 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     print("=" * 68, flush=True)
     print(f"💥 [V15.6 MACRO BOOM HUNTER] สแกน {symbol} ({interval}) | Cooldown: {cooldown_mins}m | Force={force}", flush=True)
     print("=" * 68, flush=True)
+
+    world = get_world_snapshot(use_cache=True)
+    if not dry_run:
+        _usd_red_news = check_usd_high_impact_news(window_mins=45)
+        save_news_intel("gold_macro", list(_usd_red_news[:4]) + list(world.get("headlines", [])[:6]))
+        try:
+            from engine.news_cause_effect import capture_news_events
+            _nce_added = capture_news_events(list(_usd_red_news[:4]) + list(world.get("headlines", [])[:10]), world_snapshot=world, source_tag="gold_macro")
+            if _nce_added:
+                print(f"🧠 [NEWS DB] เก็บข่าวเหตุ-ผลใหม่ {_nce_added} รายการพร้อม Cross-Asset Snapshot แล้ว", flush=True)
+        except Exception as _nce_err:
+            print(f"⚠️ [NEWS DB] ข้ามการบันทึกเหตุ-ผล: {_nce_err}", flush=True)
 
     if not force:
         ok_cap, cap_msg = check_portfolio_cap()
@@ -380,16 +392,6 @@ def run_boom_hunter(symbol: str = "XAUUSD", interval: str = "1h", cooldown_mins:
     candle_time = str(regime.get("candle_time", ""))
     htf_tf, htf_dir = get_htf_trend_state(symbol, interval)
     gold_pro = analyze_gold_pro(df, symbol=symbol, interval=interval, strategy="ALL_PRO")
-    world = get_world_snapshot(use_cache=True)
-    if not dry_run:
-        save_news_intel("gold_macro", list(gold_pro.get("usd_red_news", [])[:4]) + list(world.get("headlines", [])[:6]))
-        try:
-            from engine.news_cause_effect import capture_news_events
-            _nce_added = capture_news_events(list(gold_pro.get("usd_red_news", [])[:4]) + list(world.get("headlines", [])[:10]), world_snapshot=world, source_tag="gold_macro")
-            if _nce_added:
-                print(f"🧠 [NEWS DB] เก็บข่าวเหตุ-ผลใหม่ {_nce_added} รายการพร้อม Cross-Asset Snapshot แล้ว", flush=True)
-        except Exception as _nce_err:
-            print(f"⚠️ [NEWS DB] ข้ามการบันทึกเหตุ-ผล: {_nce_err}", flush=True)
 
     if not force and gold_pro.get("rollover_blocked"):
         print(f"🚫 [MACRO BOOM] บล็อกช่วง Rollover สเปรดถ่าง ({gold_pro.get('th_time')})", flush=True)

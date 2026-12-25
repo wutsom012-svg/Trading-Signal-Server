@@ -36,8 +36,11 @@ WAR_DEESCALATION_RE = re.compile(
     r"\b("
     r"de-?escalat\w*|cease-?fire|truce|peace\s*talk\w*|peace\s*deal|diplomac\w*|"
     r"not\s*urgent|cut\s*off\s*funding|end\s*the\s*war|halt\s*strikes?|pause\s*strikes?|"
-    r"delay\s*strikes?|avert\w*\s*war|troop\s*withdrawal|pullback\s*from|ease\s*tensions?|"
-    r"cool\w*\s*tensions?|nuclear\s*deal|hostage\s*deal|resume\s*talks?|negotiat\w*"
+    r"delay\s*strikes?|avert\w*\s*war|troop\s*withdrawal|pullback\s*from|"
+    r"eas(?:e|ing|ed)\s+(?:[\w-]+\s+){0,3}tensions?|"
+    r"cool\w*\s+(?:[\w-]+\s+){0,3}tensions?|"
+    r"rules?\s*out\s+(?:immediate\s+)?(?:[\w-]+\s+){0,2}(?:action|strike\w*|attack\w*)|"
+    r"nuclear\s*deal|hostage\s*deal|resume\s*talks?|negotiat\w*"
     r")\b",
     flags=re.IGNORECASE,
 )

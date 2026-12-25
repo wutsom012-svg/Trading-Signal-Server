@@ -54,7 +54,7 @@ def _round_outward(price: float, away_up: bool, decimals: int = 2) -> float:
 
 def is_gold_symbol(symbol: str) -> bool:
     s = str(symbol or "").upper().strip()
-    return s in {"XAUUSD", "GOLD", "GC=F"} or s.startswith("XAU")
+    return s in {"XAUUSD", "GOLD", "GC=F", "PAXGUSDT"} or s.startswith("XAU")
 
 
 def get_asset_rules(symbol: str, interval: str) -> dict:

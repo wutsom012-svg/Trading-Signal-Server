@@ -49,7 +49,7 @@ on:
         default: false
 
 concurrency:
-  group: trading-signal-15m
+  group: trading-bot-repo-sync
   cancel-in-progress: false
 
 permissions:

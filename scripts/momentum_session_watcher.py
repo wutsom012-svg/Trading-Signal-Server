@@ -46,19 +46,11 @@ def save_state(state: dict, path: Path = STATE_FILE):
 
 
 def send_telegram(text: str) -> bool:
-    """Send alert to RADAR_ALERT_CHAT_ID first; fallback to BOOM_CHAT_ID (Macro) then TELEGRAM_CHAT_ID."""
-    token = (
-        os.environ.get("RADAR_ALERT_BOT_TOKEN", "").strip()
-        or os.environ.get("BOOM_BOT_TOKEN", "").strip()
-        or os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    )
-    chat_id = (
-        os.environ.get("RADAR_ALERT_CHAT_ID", "").strip()
-        or os.environ.get("BOOM_CHAT_ID", "").strip()
-        or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    )
+    """Send alert strictly to RADAR_ALERT_CHAT_ID (never falls back to BOOM_CHAT_ID); silent mode if unset."""
+    token = os.environ.get("RADAR_ALERT_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("RADAR_ALERT_CHAT_ID", "").strip()
     if not token or not chat_id:
-        print("ℹ️ [SILENT MODE] ไม่พบ TG Token/Chat ID (RADAR_ALERT / BOOM / TELEGRAM):", text, sep="\n")
+        print("ℹ️ [SILENT MODE] ไม่พบ RADAR_ALERT_BOT_TOKEN / RADAR_ALERT_CHAT_ID:", text, sep="\n")
         return False
     try:
         r = requests.post(

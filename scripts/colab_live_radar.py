@@ -497,7 +497,7 @@ def parse_args():
     p.add_argument("--risk-pct", type=float, default=2.0, help="Risk percent per trade")
     p.add_argument("--leverage", type=float, default=5.0, help="Max leverage cap")
     p.add_argument("--send-telegram", action="store_true", help="Send alerts to Telegram")
-    p.add_argument("--target", choices=["MACRO", "SIGNAL"], default="MACRO", help="Telegram room target")
+    p.add_argument("--target", choices=["MACRO", "SIGNAL"], default="SIGNAL", help="Telegram room target")
     p.add_argument("--no-ai-veto", action="store_true", help="Disable Gemini Flash Veto check")
     return p.parse_args()
 
@@ -506,8 +506,17 @@ def main():
     args = parse_args()
     gh_token = _resolve_env(("GH_TOKEN", "GITHUB_TOKEN"))
     gemini_key = "" if args.no_ai_veto else _resolve_env(("GEMINI_API_KEY", "GOOGLE_API_KEY"))
-    tg_token = _resolve_env(("BOOM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"))
-    tg_chat = _resolve_env(("BOOM_CHAT_ID", "TELEGRAM_CHAT_ID") if args.target == "MACRO" else ("TELEGRAM_CHAT_ID", "BOOM_CHAT_ID"))
+    if args.target == "MACRO":
+        tg_token = _resolve_env(("BOOM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"))
+        tg_chat = _resolve_env(("BOOM_CHAT_ID", "TELEGRAM_CHAT_ID"))
+    else:
+        radar_token = _resolve_env(("RADAR_ALERT_BOT_TOKEN",))
+        radar_chat = _resolve_env(("RADAR_ALERT_CHAT_ID",))
+        if radar_token and radar_chat:
+            tg_token, tg_chat = radar_token, radar_chat
+        else:
+            tg_token = _resolve_env(("TELEGRAM_BOT_TOKEN",))
+            tg_chat = _resolve_env(("TELEGRAM_CHAT_ID",))
 
     STOP_EVENT.clear()
     start_ws_thread()
