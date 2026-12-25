@@ -461,7 +461,7 @@ def calculate_profile_levels(
 ) -> dict[str, float]:
     """Compute Python-locked SL/TP levels for a given RiskProfile (exact htf_sniper parity for R_BASE)."""
     if risk.sl_atr_mult == hs.SL_ATR_MULT and risk.target_rr == hs.TARGET_RR:
-        return hs.calculate_levels(symbol, side, entry, atr_1h)
+        return hs.calculate_levels(symbol, side, entry, atr_1h, sl_atr_mult=risk.sl_atr_mult)
 
     min_sl_pct = hs.MIN_SL_PCT_GOLD if hs.is_gold_symbol(symbol) else hs.MIN_SL_PCT_CRYPTO
     min_sl_dist = entry * (min_sl_pct / 100.0)

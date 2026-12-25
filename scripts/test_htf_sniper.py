@@ -76,6 +76,82 @@ def _make_uptrend_df(
     return df
 
 
+def _make_downtrend_df(
+    n: int = 100,
+    start: float = 2900.0,
+    step: float = 3.0,
+) -> pd.DataFrame:
+    """Create a deterministic synthetic downtrend OHLCV DataFrame."""
+    times = pd.date_range("2026-12-01 00:00:00", periods=n, freq="h")
+    rows = []
+    px = start
+    for i in range(n):
+        wave = np.sin(i * 0.45) * (step * 1.4)
+        o = px
+        c = px - step * 0.65 + wave * 0.35
+        h = max(o, c) + step * 0.9
+        l = min(o, c) - step * 0.9
+        rows.append({"time": times[i].strftime("%Y-%m-%d %H:%M:%S"), "open": o, "high": h, "low": l, "close": c, "volume": 1000.0})
+        px = c
+    return pd.DataFrame(rows)
+
+
+def _make_btc_impulse_df(
+    n: int = 100,
+    start: float = 90000.0,
+    atr_bar: float = 900.0,
+    impulse_dir: str = "UP",
+    body_mult: float = 2.2,
+    opp_wick_ratio: float = 0.08,
+) -> pd.DataFrame:
+    """Create a deterministic BTC 1H DataFrame whose closed bar iloc[-2] has a controlled impulse body & wick."""
+    times = pd.date_range("2026-12-01 00:00:00", periods=n, freq="h")
+    rows = []
+    px = start
+    for i in range(n):
+        # Oscillating bars with ~atr_bar range (~1.0% of price) so 2.0*ATR_1H > 0.85% min_sl_pct and RSI stays ~50
+        delta = (atr_bar * 0.35) if (i % 2 == 0) else -(atr_bar * 0.35)
+        o = px
+        c = px + delta
+        h = max(o, c) + atr_bar * 0.32
+        l = min(o, c) - atr_bar * 0.32
+        rows.append({"time": times[i].strftime("%Y-%m-%d %H:%M:%S"), "open": o, "high": h, "low": l, "close": c, "volume": 1000.0})
+        px = c
+
+    df = pd.DataFrame(rows)
+    # Mild counter-drift over 3 bars before iloc[-2] so RSI stays safely <= 74 (UP) / >= 26 (DOWN) after impulse
+    drift_sign = -1.0 if impulse_dir == "UP" else 1.0
+    for offset in (5, 4, 3):
+        idx = len(df) - offset
+        prev_c = float(df.loc[idx - 1, "close"])
+        df.loc[idx, "open"] = prev_c
+        df.loc[idx, "close"] = prev_c + drift_sign * (atr_bar * 0.45)
+        df.loc[idx, "high"] = max(prev_c, df.loc[idx, "close"]) + atr_bar * 0.25
+        df.loc[idx, "low"] = min(prev_c, df.loc[idx, "close"]) - atr_bar * 0.25
+
+    # Shape closed bar iloc[-2] with exact body_mult * atr_bar and opposing wick ratio
+    idx2 = len(df) - 2
+    base_o = float(df.loc[idx2 - 1, "close"])
+    body = body_mult * atr_bar
+    # Choose opposing wick so opp_wick / (body + opp_wick + tail_wick) == opp_wick_ratio
+    # With tail_wick = 0.05 * body, solve opp_wick = opp_wick_ratio * (1.05 * body) / (1 - opp_wick_ratio)
+    tail_wick = 0.05 * body
+    opp_wick = (opp_wick_ratio * (body + tail_wick)) / max(1.0 - opp_wick_ratio, 0.05)
+
+    if impulse_dir == "UP":
+        c = base_o + body
+        h = c + opp_wick
+        l = base_o - tail_wick
+    else:
+        c = base_o - body
+        h = base_o + tail_wick
+        l = c - opp_wick
+
+    df.loc[idx2, ["open", "high", "low", "close"]] = [base_o, h, l, c]
+    df.loc[len(df) - 1, ["open", "high", "low", "close"]] = [c, c + 50.0, c - 50.0, c + 10.0]
+    return df
+
+
 def _make_sideways_df(n: int = 100, base: float = 2600.0) -> pd.DataFrame:
     times = pd.date_range("2026-12-01 00:00:00", periods=n, freq="h")
     rows = []
@@ -109,6 +185,7 @@ def test_stage1_pass_and_no_lookahead():
     assert res["alignment_1d"] == "ALIGNED"
     assert res["levels"]["rr"] >= 2.49, f"Expected R:R ~2.5, got {res['levels']['rr']}"
     assert res["levels"]["sl_pct"] >= hs.MIN_SL_PCT_GOLD
+    assert res["levels"]["sl_atr_mult"] == hs.SL_ATR_MULT
 
     # Mutate forming bar iloc[-1] wildly -> verify zero lookahead/repainting
     df_1h_mut = df_1h.copy()
@@ -128,43 +205,151 @@ def test_stage1_pass_and_no_lookahead():
     print("✅ test_stage1_pass_and_no_lookahead")
 
 
+def test_btc_impulse_fade_4h_and_wide_be():
+    df_4h_up = _make_uptrend_df(n=100, start=85000.0, step=200.0)
+    df_4h_dn = _make_downtrend_df(n=100, start=95000.0, step=200.0)
+    ok_time = datetime(2026, 12, 25, 10, 5, tzinfo=TH_TZ)  # BTC runs 24/7 (no Gold session restriction)
+
+    # 1. 4H UP + bullish 1H impulse (>= 1.5*ATR, opposing wick <= 35%, RSI <= 74) -> triggers IMPULSE_FADE_DOWN
+    df_1h_up_imp = _make_btc_impulse_df(n=100, start=90000.0, atr_bar=900.0, impulse_dir="UP", body_mult=2.2, opp_wick_ratio=0.08)
+    res_up = hs.evaluate_stage1("BTCUSDT", df_1h_up_imp, df_4h_up, now_dt_th=ok_time)
+    assert res_up["passed"] is True, f"Expected BTC IMPULSE_FADE_4H PASS, got: {res_up['reason']}"
+    assert res_up["side"] == "DOWN", f"Expected fade side DOWN on 4H UP blowoff, got {res_up['side']}"
+    assert res_up["setup_type"] == "IMPULSE_FADE_DOWN", res_up["setup_type"]
+    atr_1h = res_up["metrics_1h"]["atr14"]
+    assert res_up["levels"]["sl_atr_mult"] == 2.0, res_up["levels"]
+    assert res_up["levels"]["sl_dist"] >= 2.0 * atr_1h - 0.02, (res_up["levels"]["sl_dist"], atr_1h)
+    assert res_up["levels"]["sl_dist"] > 1.5 * atr_1h + 100.0, "BTC SL must use 2.0*ATR_1H (R_WIDE_BE), not 1.5*ATR_1H"
+    assert res_up["levels"]["rr"] >= 2.49
+
+    # Verify BTC Telegram alert includes exact BE note and 2 ATR label
+    fake_verdict = {
+        "decision": "APPROVE",
+        "conviction": 82,
+        "devils_advocate": "แรงซื้อโมเมนตัมอาจลากต่อได้หากมีข่าวหนุน",
+        "macro_alignment": "NEUTRAL — ไม่พบช็อกมหภาค",
+        "reasons": ["แท่ง 1H พุ่งเกิน 1.5 ATR", "SL กว้าง 2.0 ATR", "R:R 2.50"],
+    }
+    cap_btc = hs._format_telegram_caption("REF-BTC-TEST", "BTCUSDT", res_up, fake_verdict, "gemini-4-helium", {})
+    assert "🛡️ กฎกันทุน (BE): ขยับ SL มาจุดเข้าเมื่อแท่ง 1H ปิดบวก >= +1.0R" in cap_btc, cap_btc
+    assert "2 ATR" in cap_btc, cap_btc
+    assert "[CAUTIOUS / 1D+SESSION]" not in cap_btc, cap_btc
+
+    # 2. 4H DOWN + bearish 1H impulse -> triggers IMPULSE_FADE_UP
+    df_1h_dn_imp = _make_btc_impulse_df(n=100, start=90000.0, atr_bar=900.0, impulse_dir="DOWN", body_mult=2.2, opp_wick_ratio=0.08)
+    res_dn = hs.evaluate_stage1("BTCUSDT", df_1h_dn_imp, df_4h_dn, now_dt_th=ok_time)
+    assert res_dn["passed"] is True, f"Expected BTC IMPULSE_FADE_UP PASS, got: {res_dn['reason']}"
+    assert res_dn["side"] == "UP" and res_dn["setup_type"] == "IMPULSE_FADE_UP"
+
+    # 3. Rejects non-impulse bar (normal EMA pullback / small body < 1.5*ATR)
+    df_1h_pb = _make_uptrend_df(n=100, start=90000.0, step=120.0, pullback_closed=True)
+    res_pb = hs.evaluate_stage1("BTCUSDT", df_1h_pb, df_4h_up, now_dt_th=ok_time)
+    assert res_pb["passed"] is False, "BTC should reject non-impulse EMA pullback bars"
+    assert any("VETO_NO_IMPULSE_FADE_1H" in v for v in res_pb["vetoes"]), res_pb["vetoes"]
+
+    # 4. Rejects impulse bar with opposing wick > 35% of range
+    df_1h_wick = _make_btc_impulse_df(n=100, start=90000.0, atr_bar=900.0, impulse_dir="UP", body_mult=2.2, opp_wick_ratio=0.45)
+    res_wick = hs.evaluate_stage1("BTCUSDT", df_1h_wick, df_4h_up, now_dt_th=ok_time)
+    assert res_wick["passed"] is False, "BTC should reject impulse bar with opposing wick > 35%"
+    assert any("VETO_NO_IMPULSE_FADE_1H" in v for v in res_wick["vetoes"]), res_wick["vetoes"]
+
+    # 5. Rejects impulse bar spiking AGAINST 4H trend (bearish spike on 4H UP is NOT IMPULSE_FADE_4H)
+    res_wrong_dir = hs.evaluate_stage1("BTCUSDT", df_1h_dn_imp, df_4h_up, now_dt_th=ok_time)
+    assert res_wrong_dir["passed"] is False
+    assert any("VETO_NO_IMPULSE_FADE_1H" in v for v in res_wrong_dir["vetoes"]), res_wrong_dir["vetoes"]
+    print("✅ test_btc_impulse_fade_4h_and_wide_be")
+
+
+def test_xauusd_1d_lock_session_and_conv85():
+    df_4h_up = _make_uptrend_df(n=100, start=2500.0, step=6.0)
+    df_1d_up = _make_uptrend_df(n=100, start=2300.0, step=12.0)
+    df_1d_dn = _make_downtrend_df(n=100, start=3100.0, step=12.0)
+    df_1h_ok = _make_uptrend_df(n=100, start=2600.0, step=3.0, pullback_closed=True)
+
+    # 1. Session boundaries: 13:00-23:00 TH (06:00-16:00 UTC)
+    assert hs.is_gold_active_session(datetime(2026, 12, 25, 12, 59, tzinfo=TH_TZ)) is False
+    assert hs.is_gold_active_session(datetime(2026, 12, 25, 13, 0, tzinfo=TH_TZ)) is True
+    assert hs.is_gold_active_session(datetime(2026, 12, 25, 22, 59, tzinfo=TH_TZ)) is True
+    assert hs.is_gold_active_session(datetime(2026, 12, 25, 23, 0, tzinfo=TH_TZ)) is False
+
+    # 2. Outside 13:00-23:00 TH veto (Asian chop 10:30 TH and late NY 23:15 TH)
+    res_asia = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h_up, df_1d=df_1d_up, now_dt_th=datetime(2026, 12, 25, 10, 30, tzinfo=TH_TZ))
+    assert res_asia["passed"] is False
+    assert any("VETO_GOLD_OUTSIDE_SESSION" in v for v in res_asia["vetoes"]), res_asia["vetoes"]
+
+    res_late = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h_up, df_1d=df_1d_up, now_dt_th=datetime(2026, 12, 25, 23, 15, tzinfo=TH_TZ))
+    assert res_late["passed"] is False
+    assert any("VETO_GOLD_OUTSIDE_SESSION" in v for v in res_late["vetoes"]), res_late["vetoes"]
+
+    # 3. COUNTER_1D veto (4H UP vs 1D DOWN) inside active session
+    ok_time = datetime(2026, 12, 25, 15, 5, tzinfo=TH_TZ)
+    res_c1d = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h_up, df_1d=df_1d_dn, now_dt_th=ok_time)
+    assert res_c1d["passed"] is False
+    assert res_c1d["alignment_1d"] == "COUNTER_1D"
+    assert any("VETO_COUNTER_1D" in v for v in res_c1d["vetoes"]), res_c1d["vetoes"]
+
+    # 4. Aligned 1D + active session passes with R_BASE (1.5 ATR) and Telegram tag [CAUTIOUS / 1D+SESSION]
+    res_ok = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h_up, df_1d=df_1d_up, now_dt_th=ok_time)
+    assert res_ok["passed"] is True, res_ok["reason"]
+    assert res_ok["levels"]["sl_atr_mult"] == 1.5
+    fake_verdict = {
+        "decision": "APPROVE",
+        "conviction": 86,
+        "devils_advocate": "DXY อาจเด้งสั้นบริเวณแนวรับ",
+        "macro_alignment": "ALIGNED — Yield อ่อนตัวหนุนทองคำ",
+        "reasons": ["4H และ 1D เป็นขาขึ้นตรงกัน", "อยู่ในช่วง London/NY", "R:R 2.50"],
+    }
+    cap_xau = hs._format_telegram_caption("REF-XAU-TEST", "XAUUSD", res_ok, fake_verdict, "gemini-4-helium", {})
+    assert "[CAUTIOUS / 1D+SESSION]" in cap_xau, cap_xau
+    assert "1.5 ATR" in cap_xau, cap_xau
+    assert "กฎกันทุน (BE)" not in cap_xau, cap_xau
+
+    # 5. Stage 2 conviction threshold: XAUUSD requires >= 85; BTCUSDT remains >= 80
+    assert hs.should_execute_trade({"decision": "APPROVE", "conviction": 84}, 2.5, symbol="XAUUSD")[0] is False
+    assert hs.should_execute_trade({"decision": "APPROVE", "conviction": 85}, 2.5, symbol="XAUUSD")[0] is True
+    assert hs.should_execute_trade({"decision": "APPROVE", "conviction": 80}, 2.5, symbol="BTCUSDT")[0] is True
+    assert hs.should_execute_trade({"decision": "APPROVE", "conviction": 79}, 2.5, symbol="BTCUSDT")[0] is False
+    print("✅ test_xauusd_1d_lock_session_and_conv85")
+
+
 def test_stage1_vetoes():
     df_4h = _make_uptrend_df(n=100, start=2500.0, step=6.0)
+    df_1d = _make_uptrend_df(n=100, start=2300.0, step=12.0)
     df_1h_ok = _make_uptrend_df(n=100, start=2600.0, step=3.0, pullback_closed=True)
     df_1h_flat = _make_sideways_df(n=100)
     ok_time = datetime(2026, 12, 25, 15, 5, tzinfo=TH_TZ)
 
     # 1. Gold rollover block (04:00-06:00 TH)
     rollover_time = datetime(2026, 12, 25, 4, 30, tzinfo=TH_TZ)
-    res_roll = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, now_dt_th=rollover_time)
+    res_roll = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, df_1d=df_1d, now_dt_th=rollover_time)
     assert res_roll["passed"] is False
     assert any("VETO_GOLD_ROLLOVER" in v for v in res_roll["vetoes"]), res_roll["vetoes"]
 
     # 2. Sideways / low ADX
-    res_flat = hs.evaluate_stage1("XAUUSD", df_1h_flat, df_4h, now_dt_th=ok_time)
+    res_flat = hs.evaluate_stage1("XAUUSD", df_1h_flat, df_4h, df_1d=df_1d, now_dt_th=ok_time)
     assert res_flat["passed"] is False
     assert any("VETO_LOW_ADX_1H" in v for v in res_flat["vetoes"]), res_flat["vetoes"]
 
     # 3. USD High-Impact news veto
-    res_news = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, now_dt_th=ok_time, usd_red_news=["CPI (+10m)"])
+    res_news = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, df_1d=df_1d, now_dt_th=ok_time, usd_red_news=["CPI (+10m)"])
     assert res_news["passed"] is False
     assert any("VETO_USD_RED_NEWS" in v for v in res_news["vetoes"]), res_news["vetoes"]
 
-    # 4. BTC extreme opposing Funding Rate veto
+    # 4. BTC extreme opposing Funding Rate veto (on fade side DOWN -> crowded shorts <= -0.03%)
     df_btc_4h = _make_uptrend_df(n=100, start=85000.0, step=200.0)
-    df_btc_1h = _make_uptrend_df(n=100, start=90000.0, step=120.0, pullback_closed=True)
+    df_btc_1h = _make_btc_impulse_df(n=100, start=90000.0, atr_bar=900.0, impulse_dir="UP", body_mult=2.2, opp_wick_ratio=0.08)
     res_fr = hs.evaluate_stage1(
         "BTCUSDT",
         df_btc_1h,
         df_btc_4h,
         now_dt_th=ok_time,
-        futures_metrics={"funding_rate": 0.00045},
+        futures_metrics={"funding_rate": -0.00045},
     )
     assert res_fr["passed"] is False
-    assert any("VETO_BTC_EXTREME_FUNDING_LONG" in v for v in res_fr["vetoes"]), res_fr["vetoes"]
+    assert any("VETO_BTC_EXTREME_FUNDING_SHORT" in v for v in res_fr["vetoes"]), res_fr["vetoes"]
 
     # 5. Cooldown & open position veto
-    res_cd = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, now_dt_th=ok_time, cooldown_ok=(False, "VETO_COOLDOWN"))
+    res_cd = hs.evaluate_stage1("XAUUSD", df_1h_ok, df_4h, df_1d=df_1d, now_dt_th=ok_time, cooldown_ok=(False, "VETO_COOLDOWN"))
     assert res_cd["passed"] is False
     assert "VETO_COOLDOWN" in res_cd["vetoes"]
 
@@ -408,6 +593,173 @@ def test_feedback_tracker_htf_cooldown_reset():
     print("✅ test_feedback_tracker_htf_cooldown_reset")
 
 
+def test_feedback_tracker_htf_btc_causal_be():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_dir = Path(tmpdir)
+        tmp_csv = tmp_dir / "chart_index.csv"
+        tmp_trailing = tmp_dir / "trailing_state.json"
+        tmp_report = tmp_dir / "ai_review_report.txt"
+        tmp_lessons = tmp_dir / "lessons"
+
+        # Case 1: 1H eval on BTCUSDT htf_sniper UP -> bar 1 closes >= +1.0R (92000), bar 2 hits entry (90000) -> BE (0.0%)
+        # Case 2: 1H eval on BTCUSDT htf_sniper UP -> bar 1 spikes >= +1.0R intrabar (high 92500) but closes < +1.0R (91200) -> stays PENDING
+        # Case 3: 5m precision eval on BTCUSDT htf_sniper DOWN -> 1H bar 14:00 closes <= -1.0R (88000), 5m bar at 15:05 touches entry -> BE (0.0%)
+        # Case 4: 1H eval on XAUUSD htf_sniper UP -> no BE rule (stays PENDING when retracing to entry after +1.5R)
+        rows = [
+            {
+                "ref_id": "REF-BTC-BE-1H",
+                "record_id": "HTF-1",
+                "timestamp": "2026-12-25 10:00:00",
+                "mode": "htf_sniper",
+                "interval": "1h",
+                "symbol": "BTCUSDT",
+                "scenario": "UP",
+                "entry_price": 90000.0,
+                "target_price": 95000.0,
+                "stop_loss": 88000.0,
+                "confidence": 0.85,
+                "rr": 2.5,
+                "model_name": "gemini-4-helium",
+                "status": "PENDING",
+                "pnl_pct": 0.0,
+                "closed_at": "-",
+                "chart_path": "",
+            },
+            {
+                "ref_id": "REF-BTC-NO-CLOSE-1R",
+                "record_id": "HTF-2",
+                "timestamp": "2026-12-25 14:00:00",
+                "mode": "htf_sniper",
+                "interval": "1h",
+                "symbol": "BTCUSDT",
+                "scenario": "UP",
+                "entry_price": 90000.0,
+                "target_price": 95000.0,
+                "stop_loss": 88000.0,
+                "confidence": 0.85,
+                "rr": 2.5,
+                "model_name": "gemini-4-helium",
+                "status": "PENDING",
+                "pnl_pct": 0.0,
+                "closed_at": "-",
+                "chart_path": "",
+            },
+            {
+                "ref_id": "REF-XAU-NO-BE",
+                "record_id": "HTF-3",
+                "timestamp": "2026-12-25 10:00:00",
+                "mode": "htf_sniper",
+                "interval": "1h",
+                "symbol": "XAUUSD",
+                "scenario": "UP",
+                "entry_price": 2600.0,
+                "target_price": 2650.0,
+                "stop_loss": 2580.0,
+                "confidence": 0.88,
+                "rr": 2.5,
+                "model_name": "gemini-4-helium",
+                "status": "PENDING",
+                "pnl_pct": 0.0,
+                "closed_at": "-",
+                "chart_path": "",
+            },
+        ]
+        pd.DataFrame(rows).to_csv(tmp_csv, index=False)
+
+        btc_1h_df = pd.DataFrame([
+            # Closed bars for REF-BTC-BE-1H (starts 10:00)
+            {"time": pd.Timestamp("2026-12-25 10:00:00"), "high": 92400.0, "low": 89600.0, "close": 92100.0},  # >= +1.0R (92000) -> arms BE
+            {"time": pd.Timestamp("2026-12-25 11:00:00"), "high": 92200.0, "low": 89900.0, "close": 90500.0},  # hits entry 90000 -> BE
+            {"time": pd.Timestamp("2026-12-25 12:00:00"), "high": 91000.0, "low": 90100.0, "close": 90800.0},
+            {"time": pd.Timestamp("2026-12-25 13:00:00"), "high": 91000.0, "low": 90100.0, "close": 90800.0},
+            # Closed bars for REF-BTC-NO-CLOSE-1R (starts 14:00): spikes > 92000 intrabar but closes 91200 < 92000
+            {"time": pd.Timestamp("2026-12-25 14:00:00"), "high": 92600.0, "low": 89700.0, "close": 91200.0},  # NOT >= +1.0R close
+            {"time": pd.Timestamp("2026-12-25 15:00:00"), "high": 91300.0, "low": 89800.0, "close": 90400.0},  # crosses entry 90000 -> must NOT close BE
+            # Forming bar (last row)
+            {"time": pd.Timestamp("2026-12-25 16:00:00"), "high": 90800.0, "low": 90100.0, "close": 90500.0},
+        ])
+        xau_1h_df = pd.DataFrame([
+            {"time": pd.Timestamp("2026-12-25 10:00:00"), "high": 2645.0, "low": 2598.0, "close": 2642.0},  # >80% TP & >+2R
+            {"time": pd.Timestamp("2026-12-25 11:00:00"), "high": 2642.0, "low": 2595.0, "close": 2610.0},  # below entry, above SL -> stays PENDING
+            {"time": pd.Timestamp("2026-12-25 12:00:00"), "high": 2615.0, "low": 2605.0, "close": 2612.0},  # forming
+        ])
+
+        def fake_get_candles(symbol: str, tf: str) -> pd.DataFrame:
+            return btc_1h_df.copy() if symbol == "BTCUSDT" else xau_1h_df.copy()
+
+        with (
+            mock.patch.object(ft, "INDEX_CSV", tmp_csv),
+            mock.patch.object(ft, "TRAILING_STATE_FILE", tmp_trailing),
+            mock.patch.object(ft, "REPORT_FILE", tmp_report),
+            mock.patch.object(ft, "LESSONS_DIR", tmp_lessons),
+            mock.patch.object(ft, "_pick_precision_tf", return_value="1h"),
+            mock.patch.object(ft, "_get_eval_candles", side_effect=fake_get_candles),
+            mock.patch("engine.cause_effect_memory.record_trade_outcome"),
+        ):
+            summary = ft.check_and_feedback(notify_telegram=False)
+
+        out_df = pd.read_csv(tmp_csv).set_index("ref_id")
+        assert summary["be"] == 1, summary
+        assert out_df.loc["REF-BTC-BE-1H", "status"] == "BE", out_df.loc["REF-BTC-BE-1H"].to_dict()
+        assert float(out_df.loc["REF-BTC-BE-1H", "pnl_pct"]) == 0.0
+        assert out_df.loc["REF-BTC-NO-CLOSE-1R", "status"] == "PENDING", "Intrabar +1R without 1H close must NOT arm BE"
+        assert out_df.loc["REF-XAU-NO-BE", "status"] == "PENDING", "XAUUSD htf_sniper must NOT use BE (pure R_BASE)"
+
+        # Case 3: Sub-1H precision eval (5m) on BTCUSDT htf_sniper DOWN using causal 1H close >= +1.0R
+        tmp_csv2 = tmp_dir / "chart_index_5m.csv"
+        tmp_trailing2 = tmp_dir / "trailing_state_5m.json"
+        pd.DataFrame([{
+            "ref_id": "REF-BTC-BE-5M-DOWN",
+            "record_id": "HTF-4",
+            "timestamp": "2026-12-25 14:00:00",
+            "mode": "htf_sniper",
+            "interval": "1h",
+            "symbol": "BTCUSDT",
+            "scenario": "DOWN",
+            "entry_price": 90000.0,
+            "target_price": 85000.0,
+            "stop_loss": 92000.0,
+            "confidence": 85 / 100.0,
+            "rr": 2.5,
+            "model_name": "gemini-4-helium",
+            "status": "PENDING",
+            "pnl_pct": 0.0,
+            "closed_at": "-",
+            "chart_path": "",
+        }]).to_csv(tmp_csv2, index=False)
+
+        btc_1h_down = pd.DataFrame([
+            {"time": pd.Timestamp("2026-12-25 14:00:00"), "high": 90500.0, "low": 87500.0, "close": 87900.0},  # closes <= 88000 (+1.0R) -> BE arms @ 15:00
+            {"time": pd.Timestamp("2026-12-25 15:00:00"), "high": 90300.0, "low": 87800.0, "close": 89900.0},  # forming 1H
+        ])
+        btc_5m_down = pd.DataFrame([
+            {"time": pd.Timestamp("2026-12-25 14:05:00"), "high": 90400.0, "low": 88500.0, "close": 88700.0},  # pre-15:00 -> original SL 92000
+            {"time": pd.Timestamp("2026-12-25 14:55:00"), "high": 88900.0, "low": 87600.0, "close": 87900.0},
+            {"time": pd.Timestamp("2026-12-25 15:05:00"), "high": 90100.0, "low": 88000.0, "close": 89800.0},  # post-15:00 -> hits entry 90000 -> BE!
+            {"time": pd.Timestamp("2026-12-25 15:10:00"), "high": 90200.0, "low": 89500.0, "close": 89900.0},  # forming 5m
+        ])
+
+        def fake_get_candles_5m(symbol: str, tf: str) -> pd.DataFrame:
+            return btc_1h_down.copy() if tf == "1h" else btc_5m_down.copy()
+
+        with (
+            mock.patch.object(ft, "INDEX_CSV", tmp_csv2),
+            mock.patch.object(ft, "TRAILING_STATE_FILE", tmp_trailing2),
+            mock.patch.object(ft, "REPORT_FILE", tmp_report),
+            mock.patch.object(ft, "LESSONS_DIR", tmp_lessons),
+            mock.patch.object(ft, "_pick_precision_tf", return_value="5m"),
+            mock.patch.object(ft, "_get_eval_candles", side_effect=fake_get_candles_5m),
+            mock.patch("engine.cause_effect_memory.record_trade_outcome"),
+        ):
+            summary2 = ft.check_and_feedback(notify_telegram=False)
+
+        out_df2 = pd.read_csv(tmp_csv2).set_index("ref_id")
+        assert summary2["be"] == 1, summary2
+        assert out_df2.loc["REF-BTC-BE-5M-DOWN", "status"] == "BE"
+        assert float(out_df2.loc["REF-BTC-BE-5M-DOWN", "pnl_pct"]) == 0.0
+    print("✅ test_feedback_tracker_htf_btc_causal_be")
+
+
 def test_cli_dry_run():
     proc = subprocess.run(
         [sys.executable, str(ROOT / "htf_sniper.py"), "--dry-run", "--symbols", "XAUUSD", "BTCUSDT"],
@@ -417,16 +769,19 @@ def test_cli_dry_run():
         timeout=90,
     )
     assert proc.returncode == 0, f"htf_sniper.py --dry-run failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
-    assert "V20 HTF SNIPER" in proc.stdout
+    assert "V20.1 HTF SNIPER" in proc.stdout
     print("✅ test_cli_dry_run")
 
 
 if __name__ == "__main__":
     test_stage1_pass_and_no_lookahead()
+    test_btc_impulse_fade_4h_and_wide_be()
+    test_xauusd_1d_lock_session_and_conv85()
     test_stage1_vetoes()
     test_thinking_router_parsing_and_failsafe()
     test_no_state_mutation_on_non_trade()
     test_github_step_summary_writer()
     test_feedback_tracker_htf_cooldown_reset()
+    test_feedback_tracker_htf_btc_causal_be()
     test_cli_dry_run()
-    print("\n🎉 ALL V20 HTF SNIPER TESTS PASSED!")
+    print("\n🎉 ALL V20.1 HTF SNIPER TESTS PASSED!")

@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-"""V20 HTF Sniper Engine (1H Execution + 4H/1D Alignment + Gemini Free Thinking Committee).
+"""V20.1 HTF Sniper Engine (Data-Proven Asset-Specific 1H/4H/1D + Gemini Free Thinking Committee).
+
+Asset-Specific Stage 1 & Risk Profiles (grounded in 180d walk-forward sweep 6ca43c4):
+- BTCUSDT: IMPULSE_FADE_4H + R_WIDE_BE (SL = max(2.0*ATR_1H, 0.85%), TP = 2.5*SL_dist, causal BE at +1.0R 1H close, Conv >= 80).
+- XAUUSD:  V20_BASE (EMA_PULLBACK/BOS) + 1D_LOCK + London/NY Session (13:00-23:00 TH / 06:00-16:00 UTC) + R_BASE (SL = max(1.5*ATR_1H, 0.50%), TP = 2.5*SL_dist, Conv >= 85).
 
 Stage 1: Deterministic Python Quant Gate (zero LLM tokens, closed bar iloc[-2] only).
 Stage 2: Gemini Deep Thinking Chief Risk Officer + Devil's Advocate Committee.
-Hard Gate: Execute & alert ONLY IF decision == "APPROVE", conviction >= 80, and rr >= 2.0.
+Hard Gate: Execute & alert ONLY IF decision == "APPROVE", conviction >= asset_min_conv (80 BTC / 85 XAU), and rr >= 2.0.
 """
 from __future__ import annotations
 
@@ -39,11 +43,19 @@ MIN_ADX_1H = 20.0
 RSI_MIN_1H = 32.0
 RSI_MAX_1H = 68.0
 SL_ATR_MULT = 1.5
+SL_ATR_MULT_BTC = 2.0
 TARGET_RR = 2.5
 MIN_RR_GATE = 2.0
 MIN_CONVICTION_GATE = 80
+MIN_CONVICTION_GATE_GOLD = 85
 MIN_SL_PCT_GOLD = 0.50
 MIN_SL_PCT_CRYPTO = 0.85
+GOLD_SESSION_START_TH = 13  # 13:00 Asia/Bangkok == 06:00 UTC
+GOLD_SESSION_END_TH = 23    # 23:00 Asia/Bangkok == 16:00 UTC
+IMPULSE_BODY_ATR_MULT = 1.5
+IMPULSE_MAX_OPPOSING_WICK_RATIO = 0.35
+IMPULSE_RSI_MAX_UP = 74.0
+IMPULSE_RSI_MIN_DOWN = 26.0
 EXTREME_BTC_FUNDING_LONG = 0.00030   # +0.03% -> crowded longs, veto LONG
 EXTREME_BTC_FUNDING_SHORT = -0.00030  # -0.03% -> crowded shorts, veto SHORT
 
@@ -73,12 +85,30 @@ def is_btc_symbol(symbol: str) -> bool:
     return s.startswith("BTC")
 
 
+def get_sl_atr_mult(symbol: str) -> float:
+    """Return asset-specific SL ATR multiplier (BTC: 2.0 R_WIDE_BE, Gold/others: 1.5 R_BASE)."""
+    return SL_ATR_MULT_BTC if is_btc_symbol(symbol) else SL_ATR_MULT
+
+
+def get_min_conviction_gate(symbol: str = "") -> int:
+    """Return asset-specific Stage 2 conviction threshold (Gold: 85 cautious, BTC/default: 80)."""
+    return MIN_CONVICTION_GATE_GOLD if is_gold_symbol(symbol) else MIN_CONVICTION_GATE
+
+
 def is_gold_rollover(now_dt_th: datetime | None = None) -> bool:
     """Block Gold entries during 04:00-06:00 Asia/Bangkok (UTC+7) daily rollover spread widening."""
     dt = now_dt_th or now_th()
     if dt.tzinfo is not None:
         dt = dt.astimezone(TH_TZ)
     return 4 <= dt.hour < 6
+
+
+def is_gold_active_session(now_dt_th: datetime | None = None) -> bool:
+    """Allow Gold entries only during London/NY active window: 13:00-23:00 Asia/Bangkok (06:00-16:00 UTC)."""
+    dt = now_dt_th or now_th()
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(TH_TZ)
+    return GOLD_SESSION_START_TH <= dt.hour < GOLD_SESSION_END_TH
 
 
 def _round_outward(price: float, away_up: bool, decimals: int = 2) -> float:
@@ -252,11 +282,18 @@ def compute_tf_metrics(df: pd.DataFrame | None, tf_label: str) -> dict[str, Any]
     }
 
 
-def calculate_levels(symbol: str, side: str, entry: float, atr_1h: float) -> dict[str, float]:
-    """Python-locked SL/TP levels (AI cannot override): SL = max(1.5*ATR_1H, min_pct), TP = 2.5*SL_dist."""
+def calculate_levels(
+    symbol: str,
+    side: str,
+    entry: float,
+    atr_1h: float,
+    sl_atr_mult: float | None = None,
+) -> dict[str, float]:
+    """Python-locked SL/TP levels (AI cannot override): SL = max(atr_mult*ATR_1H, min_pct), TP = 2.5*SL_dist."""
+    atr_mult = float(sl_atr_mult) if sl_atr_mult is not None else get_sl_atr_mult(symbol)
     min_sl_pct = MIN_SL_PCT_GOLD if is_gold_symbol(symbol) else MIN_SL_PCT_CRYPTO
     min_sl_dist = entry * (min_sl_pct / 100.0)
-    raw_sl_dist = max(SL_ATR_MULT * atr_1h, min_sl_dist)
+    raw_sl_dist = max(atr_mult * atr_1h, min_sl_dist)
 
     entry_r = round(float(entry), 2)
     if side == "UP":
@@ -279,6 +316,7 @@ def calculate_levels(symbol: str, side: str, entry: float, atr_1h: float) -> dic
         "sl_dist": round(sl_dist_final, 4),
         "sl_pct": round((sl_dist_final / max(entry_r, 1e-9)) * 100.0, 2),
         "tp_pct": round((tp_dist_final / max(entry_r, 1e-9)) * 100.0, 2),
+        "sl_atr_mult": atr_mult,
         "rr": rr_final,
     }
 
@@ -320,6 +358,44 @@ def _detect_1h_setup(m1h: dict[str, Any], side: str) -> str | None:
     return None
 
 
+def _detect_btc_impulse_fade_4h(m1h: dict[str, Any], trend_4h: str) -> tuple[str, str] | None:
+    """Detect closed 1H IMPULSE_FADE_4H setup matching scripts/backtest_htf_sniper.py exactly.
+
+    Rules (sweep winner: PF 1.63, +13.09R, BOTH_POS):
+    - 4H trend is UP or DOWN
+    - Closed 1H bar has body >= 1.5 * ATR_1H and opposing wick <= 35% of bar range
+    - Impulse spikes WITH the 4H trend (bullish + RSI <= 74 on 4H UP; bearish + RSI >= 26 on 4H DOWN)
+    - Trade fades the exhaustion spike (DOWN when 4H UP impulse, UP when 4H DOWN impulse)
+    """
+    if trend_4h not in ("UP", "DOWN"):
+        return None
+    bar_range = m1h["high"] - m1h["low"]
+    if bar_range <= 0.0 or m1h["atr14"] <= 0.0:
+        return None
+    if m1h["body"] < IMPULSE_BODY_ATR_MULT * m1h["atr14"]:
+        return None
+
+    if trend_4h == "UP":
+        if m1h["close"] <= m1h["open"]:
+            return None
+        if m1h["upper_wick"] > IMPULSE_MAX_OPPOSING_WICK_RATIO * bar_range:
+            return None
+        if m1h["rsi14"] > IMPULSE_RSI_MAX_UP:
+            return None
+        return "DOWN", "IMPULSE_FADE_DOWN"
+
+    if trend_4h == "DOWN":
+        if m1h["close"] >= m1h["open"]:
+            return None
+        if m1h["lower_wick"] > IMPULSE_MAX_OPPOSING_WICK_RATIO * bar_range:
+            return None
+        if m1h["rsi14"] < IMPULSE_RSI_MIN_DOWN:
+            return None
+        return "UP", "IMPULSE_FADE_UP"
+
+    return None
+
+
 def evaluate_stage1(
     symbol: str,
     df_1h: pd.DataFrame | None,
@@ -334,6 +410,8 @@ def evaluate_stage1(
 ) -> dict[str, Any]:
     """Deterministic Python Quant Gate (Stage 1) — zero LLM tokens."""
     sym_u = symbol.upper().strip()
+    is_gold = is_gold_symbol(sym_u)
+    is_btc = is_btc_symbol(sym_u)
     m1h = compute_tf_metrics(df_1h, "1H")
     m4h = compute_tf_metrics(df_4h, "4H")
     m1d = compute_tf_metrics(df_1d, "1D") if df_1d is not None else None
@@ -353,15 +431,15 @@ def evaluate_stage1(
 
     trend_4h = m4h["trend_dir"]
     trend_1d = m1d["trend_dir"] if m1d else "UNKNOWN"
-    side = trend_4h if trend_4h in ("UP", "DOWN") else "NONE"
-    if force and side == "NONE":
-        side = "UP" if m1h["close"] >= m1h["ema20"] else "DOWN"
-
     vetoes: list[str] = []
 
-    # Safety Veto 1: Gold Rollover 04:00-06:00 TH (UTC+7)
-    if is_gold_symbol(sym_u) and is_gold_rollover(now_dt_th):
+    # Safety Veto 1: Gold Rollover 04:00-06:00 TH (UTC+7) & Active Session Filter (13:00-23:00 TH / 06:00-16:00 UTC)
+    if is_gold and is_gold_rollover(now_dt_th):
         vetoes.append("VETO_GOLD_ROLLOVER (04:00-06:00 TH สเปรดถ่าง)")
+    if is_gold and not is_gold_active_session(now_dt_th):
+        vetoes.append(
+            f"VETO_GOLD_OUTSIDE_SESSION (นอกช่วงเทรดทอง {GOLD_SESSION_START_TH:02d}:00-{GOLD_SESSION_END_TH:02d}:00 TH / 06:00-16:00 UTC)"
+        )
 
     # Safety Veto 2: ForexFactory USD High-Impact News +/-45m
     if usd_red_news:
@@ -379,8 +457,45 @@ def evaluate_stage1(
     if trend_4h not in ("UP", "DOWN"):
         vetoes.append("VETO_4H_TREND_FLAT (4H EMA20 == EMA50)")
 
-    # Safety Veto 5: BTC extreme opposing Funding Rate
-    if is_btc_symbol(sym_u) and isinstance(futures_metrics, dict):
+    # Asset-Specific Stage 1 Strategy Gate
+    setup_type: str | None = None
+    if is_btc:
+        # BTCUSDT V20.1: IMPULSE_FADE_4H (no ADX>=20 or RSI 32..68 cap; uses RSI<=74/>=26 inside detector)
+        fade_res = _detect_btc_impulse_fade_4h(m1h, trend_4h)
+        if fade_res is not None:
+            side, setup_type = fade_res
+        else:
+            side = ("DOWN" if trend_4h == "UP" else "UP") if trend_4h in ("UP", "DOWN") else "NONE"
+            if force and side == "NONE":
+                side = "UP" if m1h["close"] >= m1h["ema20"] else "DOWN"
+            vetoes.append(
+                f"VETO_NO_IMPULSE_FADE_1H (ไม่พบแท่ง 1H Impulse >= {IMPULSE_BODY_ATR_MULT:g} ATR ฝั่ง 4H {trend_4h} เพื่อ Fade)"
+            )
+    else:
+        side = trend_4h if trend_4h in ("UP", "DOWN") else "NONE"
+        if force and side == "NONE":
+            side = "UP" if m1h["close"] >= m1h["ema20"] else "DOWN"
+
+        # XAUUSD V20.1: Enforce 1D_LOCK (1D EMA20 vs EMA50 must align with 4H trend)
+        if is_gold and side in ("UP", "DOWN") and trend_1d != side:
+            if trend_1d in ("UP", "DOWN"):
+                vetoes.append(f"VETO_COUNTER_1D (1D={trend_1d} สวนทาง 4H={trend_4h})")
+            else:
+                vetoes.append(f"VETO_1D_UNALIGNED (1D={trend_1d} ไม่ยืนยัน 4H={trend_4h})")
+
+        # 1H Quant Gates (V20_BASE): ADX >= 20, RSI in 32..68, Pullback/Retest or Clean BOS
+        if m1h["adx14"] < MIN_ADX_1H:
+            vetoes.append(f"VETO_LOW_ADX_1H ({m1h['adx14']} < {MIN_ADX_1H})")
+
+        if not (RSI_MIN_1H <= m1h["rsi14"] <= RSI_MAX_1H):
+            vetoes.append(f"VETO_RSI_OUT_OF_RANGE_1H ({m1h['rsi14']} not in {RSI_MIN_1H:.0f}..{RSI_MAX_1H:.0f})")
+
+        setup_type = _detect_1h_setup(m1h, side) if side in ("UP", "DOWN") else None
+        if not setup_type:
+            vetoes.append(f"VETO_NO_1H_SETUP (ไม่พบ Pullback EMA20/50 หรือ BOS ฝั่ง {side})")
+
+    # Safety Veto 5: BTC extreme opposing Funding Rate (checked against actual trade side)
+    if is_btc and isinstance(futures_metrics, dict):
         fr = futures_metrics.get("funding_rate")
         if fr is not None:
             try:
@@ -391,17 +506,6 @@ def evaluate_stage1(
                     vetoes.append(f"VETO_BTC_EXTREME_FUNDING_SHORT ({fr_f * 100:+.4f}% <= {EXTREME_BTC_FUNDING_SHORT * 100:.2f}%)")
             except (TypeError, ValueError):
                 pass
-
-    # 1H Quant Gates: ADX >= 20, RSI in 32..68, Pullback/Retest or Clean BOS
-    if m1h["adx14"] < MIN_ADX_1H:
-        vetoes.append(f"VETO_LOW_ADX_1H ({m1h['adx14']} < {MIN_ADX_1H})")
-
-    if not (RSI_MIN_1H <= m1h["rsi14"] <= RSI_MAX_1H):
-        vetoes.append(f"VETO_RSI_OUT_OF_RANGE_1H ({m1h['rsi14']} not in {RSI_MIN_1H:.0f}..{RSI_MAX_1H:.0f})")
-
-    setup_type = _detect_1h_setup(m1h, side) if side in ("UP", "DOWN") else None
-    if not setup_type:
-        vetoes.append(f"VETO_NO_1H_SETUP (ไม่พบ Pullback EMA20/50 หรือ BOS ฝั่ง {side})")
 
     levels = calculate_levels(sym_u, side, m1h["close"], m1h["atr14"]) if side in ("UP", "DOWN") else None
     passed = (len(vetoes) == 0) or force
@@ -527,6 +631,8 @@ def build_cro_prompt(symbol: str, stage1: dict[str, Any], dossier: dict[str, Any
     """Build Chief Risk Officer + Devil's Advocate prompt for Gemini Thinking Committee."""
     levels = stage1["levels"]
     side_label = "LONG (BUY)" if stage1["side"] == "UP" else "SHORT (SELL)"
+    min_conv = get_min_conviction_gate(symbol)
+    sl_mult = levels.get("sl_atr_mult", get_sl_atr_mult(symbol))
     compact_dossier = {
         "timestamp_th": dossier.get("timestamp_th"),
         "symbol": symbol,
@@ -543,23 +649,43 @@ def build_cro_prompt(symbol: str, stage1: dict[str, Any], dossier: dict[str, Any
     }
     lessons = str(dossier.get("past_lessons") or "").strip()[:1800]
 
+    if is_btc_symbol(symbol):
+        strategy_ctx = (
+            "STRATEGY CONTEXT (BTCUSDT — IMPULSE_FADE_4H + R_WIDE_BE):\n"
+            "This is an intentional, data-proven 1H exhaustion-fade setup (180d walk-forward PASS: PF 1.63, +13.09R, BOTH_POS). "
+            "Stage 1 detects a 1H >= 1.5*ATR impulse bar spiking WITH the 4H trend and fades AGAINST it for mean-reversion, "
+            f"using wide {sl_mult:g}*ATR SL, 2.5R TP, and causal Break-Even once any closed 1H bar closes >= +1.0R. "
+            "Do NOT reject merely because the trade fades the 4H trend; instead evaluate whether the impulse is an overextended "
+            "exhaustion/liquidity grab (good fade) versus a fresh macro-catalyst runaway breakout (reject).\n\n"
+        )
+    elif is_gold_symbol(symbol):
+        strategy_ctx = (
+            "STRATEGY CONTEXT (XAUUSD — [CAUTIOUS / 1D+SESSION] V20_BASE + R_BASE):\n"
+            "Stage 1 already enforced 4H+1D trend alignment (1D_LOCK) and London/NY active hours (13:00-23:00 TH / 06:00-16:00 UTC) "
+            f"with {sl_mult:g}*ATR SL and 2.5R TP (fixed SL/TP, no BE). Because Gold Stage 1 alone was 0/51 BOTH_POS, "
+            f"apply an EXTRA STRICT institutional bar (conviction >= {min_conv}) and reject any DXY/US10Y/VIX conflict or S/R trap.\n\n"
+        )
+    else:
+        strategy_ctx = ""
+
     return (
-        "You are the Chief Risk Officer (CRO) and Devil's Advocate for V20 HTF Sniper (1H/4H High-Conviction Trading Desk).\n"
+        "You are the Chief Risk Officer (CRO) and Devil's Advocate for V20.1 HTF Sniper (Asset-Specific High-Conviction Trading Desk).\n"
         f"Asset: {symbol} | Proposed Trade: {side_label} | 1H Setup: {stage1.get('setup_type')} | 1D Alignment: {stage1.get('alignment_1d')}\n"
-        f"Python-Locked Levels (CANNOT BE MODIFIED): Entry={levels['entry']}, SL={levels['sl']} (-{levels['sl_pct']}%), "
+        f"Python-Locked Levels (CANNOT BE MODIFIED): Entry={levels['entry']}, SL={levels['sl']} (-{levels['sl_pct']}% | {sl_mult:g} ATR), "
         f"TP={levels['tp']} (+{levels['tp_pct']}%), R:R={levels['rr']}\n\n"
+        f"{strategy_ctx}"
         "MANDATORY RISK PROTOCOL:\n"
         "1. FIRST play Devil's Advocate: explicitly identify the strongest reasons why this trade could hit Stop-Loss "
-        "(e.g., overhead swing resistance / support trap, DXY/US10Y/VIX conflict, 1D counter-trend, thin US holiday liquidity, "
+        "(e.g., overhead swing resistance / support trap, DXY/US10Y/VIX conflict, macro shock breakout, thin US holiday liquidity, "
         "crowded BTC funding, or recurring past loss pattern).\n"
-        "2. ONLY approve high-conviction institutional setups (conviction >= 80) where 4H/1H structure, key swing S/R room to TP, "
+        f"2. ONLY approve high-conviction institutional setups (conviction >= {min_conv}) where structure, key swing S/R room to TP, "
         "and macro environment clearly support the trade. When in doubt, REJECT.\n"
         "3. Return ONLY a single valid JSON object with EXACTLY these 5 keys:\n"
         "{\n"
         '  "devils_advocate": "เหตุผลสำคัญที่ไม้นี้อาจโดน SL (ภาษาไทยกระชับ 1-2 ประโยค)",\n'
         '  "macro_alignment": "ALIGNED | NEUTRAL | CONFLICTED — สรุปภาพมหภาคสั้นๆ 1 บรรทัด",\n'
         '  "decision": "APPROVE หรือ REJECT",\n'
-        '  "conviction": 85,\n'
+        f'  "conviction": {min_conv},\n'
         '  "reasons": ["เหตุผลสั้นภาษาไทยข้อ 1", "เหตุผลสั้นภาษาไทยข้อ 2", "เหตุผลสั้นภาษาไทยข้อ 3"]\n'
         "}\n\n"
         f"=== STRUCTURED MARKET DOSSIER ===\n{json.dumps(compact_dossier, ensure_ascii=False)}\n\n"
@@ -567,8 +693,8 @@ def build_cro_prompt(symbol: str, stage1: dict[str, Any], dossier: dict[str, Any
     )
 
 
-def should_execute_trade(verdict: dict[str, Any] | None, rr: float) -> tuple[bool, str]:
-    """Hard Gate: APPROVE AND conviction >= 80 AND rr >= 2.0."""
+def should_execute_trade(verdict: dict[str, Any] | None, rr: float, symbol: str = "") -> tuple[bool, str]:
+    """Hard Gate: APPROVE AND conviction >= asset_min_conv (80 BTC / 85 XAU) AND rr >= 2.0."""
     if not isinstance(verdict, dict):
         return False, "AI_COMMITTEE_UNAVAILABLE"
     decision = str(verdict.get("decision") or "").upper().strip()
@@ -576,10 +702,11 @@ def should_execute_trade(verdict: dict[str, Any] | None, rr: float) -> tuple[boo
         conviction = int(verdict.get("conviction", 0))
     except (TypeError, ValueError):
         conviction = 0
+    min_conv = get_min_conviction_gate(symbol)
     if decision != "APPROVE":
         return False, f"AI_REJECTED (conviction={conviction})"
-    if conviction < MIN_CONVICTION_GATE:
-        return False, f"LOW_CONVICTION ({conviction} < {MIN_CONVICTION_GATE})"
+    if conviction < min_conv:
+        return False, f"LOW_CONVICTION ({conviction} < {min_conv})"
     if rr < MIN_RR_GATE:
         return False, f"LOW_RR ({rr:.2f} < {MIN_RR_GATE:.2f})"
     return True, "APPROVED"
@@ -752,9 +879,20 @@ def _format_telegram_caption(
 ) -> str:
     levels = stage1["levels"]
     side = stage1["side"]
+    sl_mult = levels.get("sl_atr_mult", get_sl_atr_mult(symbol))
     dir_icon = "🚀 LONG (BUY)" if side == "UP" else "🩸 SHORT (SELL)"
     reasons_txt = "\n".join(f"  • {r}" for r in verdict["reasons"][:3])
     sizing_line = _format_position_sizing(levels["entry"], levels["sl"])
+
+    if is_gold_symbol(symbol):
+        header = "🎯 V20.1 HTF SNIPER [CAUTIOUS / 1D+SESSION] (1H/4H/1D)"
+        be_line = ""
+    elif is_btc_symbol(symbol):
+        header = "🎯 V20.1 HTF SNIPER (BTC IMPULSE_FADE_4H + R_WIDE_BE)"
+        be_line = "🛡️ กฎกันทุน (BE): ขยับ SL มาจุดเข้าเมื่อแท่ง 1H ปิดบวก >= +1.0R\n"
+    else:
+        header = "🎯 V20.1 HTF SNIPER (1H/4H High-Conviction)"
+        be_line = ""
 
     shadow_parts: list[str] = []
     pub = dossier.get("public_context") or {}
@@ -766,15 +904,16 @@ def _format_telegram_caption(
     shadow_line = f"\n🌐 Context: {' | '.join(shadow_parts)}" if shadow_parts else ""
 
     return (
-        f"🎯 V20 HTF SNIPER (1H/4H High-Conviction)\n"
+        f"{header}\n"
         f"🔖 {ref_id} | {now_th_str()}\n"
         f"📌 {symbol} (1H) | {dir_icon} | Setup: {stage1['setup_type']}\n"
         f"📊 4H: {stage1['metrics_4h']['trend_dir']} | 1D: {stage1['alignment_1d']} | "
         f"ADX: {stage1['metrics_1h']['adx14']} | RSI: {stage1['metrics_1h']['rsi14']}\n"
         f"🎯 แผน (Python-Locked R:R {levels['rr']}):\n"
         f"  • Entry: {levels['entry']}\n"
-        f"  • SL: {levels['sl']} (-{levels['sl_pct']}% | 1.5 ATR)\n"
+        f"  • SL: {levels['sl']} (-{levels['sl_pct']}% | {sl_mult:g} ATR)\n"
         f"  • TP: {levels['tp']} (+{levels['tp_pct']}% | 2.5R)\n"
+        f"{be_line}"
         f"{sizing_line}\n"
         f"🧠 Committee ({model_name} | Conviction {verdict['conviction']}/100):\n"
         f"{reasons_txt}\n"
@@ -791,11 +930,11 @@ def run_symbol(
     dry_run: bool = False,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Run full 2-stage V20 HTF Sniper pipeline for a single symbol."""
+    """Run full 2-stage V20.1 HTF Sniper pipeline for a single symbol."""
     sym_u = symbol.upper().strip()
     run_time_th = now_th().strftime("%Y-%m-%d %H:%M")
     print("-" * 68, flush=True)
-    print(f"🔎 [V20 HTF Sniper] {now_th_str()} | {sym_u} (dry_run={dry_run}, force={force})", flush=True)
+    print(f"🔎 [V20.1 HTF Sniper] {now_th_str()} | {sym_u} (dry_run={dry_run}, force={force})", flush=True)
 
     open_ok = check_open_positions(sym_u)
     cooldown_ok = check_cooldown(sym_u, state)
@@ -891,7 +1030,7 @@ def run_symbol(
     verdict, model_name = run_thinking_committee(prompt, timeout=35.0)
 
     levels = stage1["levels"]
-    execute_ok, gate_reason = should_execute_trade(verdict, float(levels["rr"]))
+    execute_ok, gate_reason = should_execute_trade(verdict, float(levels["rr"]), symbol=sym_u)
     model_lbl = model_name or "-"
     if isinstance(verdict, dict):
         decision_lbl = f"{str(verdict.get('decision', '-')).upper()} / {verdict.get('conviction', '-')}"
@@ -964,7 +1103,7 @@ def run_symbol(
     if candle_time:
         state.setdefault("last_analyzed_bar", {})[sym_u] = candle_time
     save_state(state)
-    print(f"✅ [V20 HTF Sniper] เปิดไม้ {ref_id} ({sym_u} {stage1['side']}) เรียบร้อย!", flush=True)
+    print(f"✅ [V20.1 HTF Sniper] เปิดไม้ {ref_id} ({sym_u} {stage1['side']}) เรียบร้อย!", flush=True)
     return {
         "symbol": sym_u,
         "time_th": run_time_th,
@@ -990,7 +1129,7 @@ def write_github_step_summary(results: list[dict[str, Any]], summary_path: str |
         return False
 
     lines = [
-        f"### V20 HTF Sniper Run Summary ({now_th_str()})",
+        f"### V20.1 HTF Sniper Run Summary ({now_th_str()})",
         "",
         "| Symbol | Time (TH) | 4H Trend | Stage 1 | ADX / RSI | Stage 2 Model | Decision / Conviction | Action |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -1026,7 +1165,7 @@ def write_github_step_summary(results: list[dict[str, Any]], summary_path: str |
 def run_htf_sniper(symbols: list[str], dry_run: bool = False, force: bool = False) -> list[dict[str, Any]]:
     load_dotenv(BASE_DIR / ".env", override=False)
     print("=" * 68, flush=True)
-    print(f"🎯 [V20 HTF SNIPER] เริ่มสแกน {now_th_str()} | Symbols={symbols} | DryRun={dry_run} | Force={force}", flush=True)
+    print(f"🎯 [V20.1 HTF SNIPER] เริ่มสแกน {now_th_str()} | Symbols={symbols} | DryRun={dry_run} | Force={force}", flush=True)
     print("=" * 68, flush=True)
 
     usd_red_news: list[str] = []
@@ -1050,7 +1189,7 @@ def run_htf_sniper(symbols: list[str], dry_run: bool = False, force: bool = Fals
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="V20 HTF Sniper (1H/4H High-Conviction Engine)")
+    parser = argparse.ArgumentParser(description="V20.1 HTF Sniper (Asset-Specific 1H/4H/1D Engine)")
     parser.add_argument(
         "--symbols",
         nargs="+",

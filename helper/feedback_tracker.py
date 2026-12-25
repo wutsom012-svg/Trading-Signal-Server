@@ -820,6 +820,34 @@ def _maybe_send_daily_heartbeat(
     return sent
 
 
+def _find_htf_btc_be_arm_time(
+    df_1h: pd.DataFrame | None,
+    sig_time: pd.Timestamp,
+    side: str,
+    entry: float,
+    sl: float,
+) -> pd.Timestamp | None:
+    """Return earliest 1H close timestamp (bar_open + 1h) after entry where a closed 1H bar closes >= +1.0R."""
+    if df_1h is None or len(df_1h) < 2 or "close" not in df_1h.columns:
+        return None
+    sl_dist = abs(entry - sl)
+    if sl_dist <= 0:
+        return None
+    d1h = df_1h.sort_values("time").drop_duplicates("time").reset_index(drop=True)
+    # Strictly closed 1H bars only (exclude currently forming last candle)
+    closed_1h = d1h.iloc[:-1]
+    be_target = (entry + sl_dist) if side == "up" else (entry - sl_dist)
+    for _, b in closed_1h.iterrows():
+        bar_open = pd.to_datetime(b["time"])
+        bar_close_ts = bar_open + pd.Timedelta(hours=1)
+        if bar_close_ts <= sig_time:
+            continue
+        c_val = float(b["close"])
+        if (side == "up" and c_val >= be_target) or (side == "down" and c_val <= be_target):
+            return bar_close_ts
+    return None
+
+
 def check_and_feedback(notify_telegram: bool = True, override_token: str = "", override_chat_id: str = "") -> dict:
     start_balance, risk_pct, leverage, _ = _get_paper_config("")
 
@@ -895,10 +923,14 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         row_mode = str(row.get("mode", "")).lower().strip()
         is_macro_boom = row_mode == "macro_boom"
         is_crypto_boom = row_mode == "crypto_boom"
+        is_htf_sniper = row_mode == "htf_sniper"
         is_boom_mode = is_macro_boom or is_crypto_boom
         is_gold_sym = sym in {"XAUUSD", "GOLD", "GC=F", "PAXGUSDT"}
-        # V15.5: crypto_boom uses pure Fixed TP 3.0R (no BE/trail, exact Backtest match); Gold 15m uses BE 80%
-        use_be = (not is_macro_boom) and (not is_crypto_boom)
+        is_btc_sym = sym.startswith("BTC")
+        # V20.1: htf_sniper BTCUSDT uses causal R_WIDE_BE (closed 1H bar >= +1.0R -> SL to entry);
+        # htf_sniper XAUUSD uses pure R_BASE (no BE); crypto_boom uses Fixed 3.0R; Gold 15m uses BE 80%.
+        is_htf_btc_be = is_htf_sniper and is_btc_sym
+        use_be = (not is_macro_boom) and (not is_crypto_boom) and (not is_htf_sniper)
         be_ratio = 0.80 if use_be else 0.0
         be_trigger_price = (entry + (tp - entry) * be_ratio) if use_be else None
         be_buf = 0.0006 if is_gold_sym else 0.0012
@@ -913,6 +945,16 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         last_bar_str = saved_tr.get("last_bar_time")
         prev_eval_tf = str(saved_tr.get("eval_tf", "")).lower().strip()
         sl_moved_at = str(saved_tr.get("sl_moved_at", "") or "")
+
+        htf_btc_be_arm_ts: pd.Timestamp | None = None
+        if is_htf_btc_be and eval_tf != "1h" and not reached_be_zone:
+            h1_key = (sym, "1h")
+            if h1_key not in candle_cache:
+                try:
+                    candle_cache[h1_key] = _get_eval_candles(sym, "1h")
+                except Exception:
+                    candle_cache[h1_key] = None
+            htf_btc_be_arm_ts = _find_htf_btc_be_arm_time(candle_cache.get(h1_key), sig_time, side, entry, sl)
 
         if last_bar_str:
             try:
@@ -937,11 +979,21 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
         forming_bar = future_bars.iloc[-1] if len(future_bars) >= 1 else None
         tp_55_price = entry + (tp - entry) * 0.55
         risk_dist = max(abs(entry - sl), entry * 0.003)
+        htf_sl_dist = abs(entry - sl)
         outcome, hit_time, pnl_pct = None, "-", 0.0
 
         for _, bar in closed_bars.iterrows():
             high_p, low_p, b_time = float(bar["high"]), float(bar["low"]), str(bar["time"])
+            close_p = float(bar["close"]) if ("close" in bar and pd.notna(bar["close"])) else None
             _prev_active_sl = active_sl
+
+            # Causal 1H-close BE arming for precision (sub-1H) evaluation on BTC htf_sniper
+            if is_htf_btc_be and eval_tf != "1h" and not reached_be_zone and htf_btc_be_arm_ts is not None:
+                if pd.to_datetime(bar["time"]) >= htf_btc_be_arm_ts:
+                    reached_be_zone = True
+                    active_sl = entry
+                    sl_moved_at = str(htf_btc_be_arm_ts)
+
             if side == "up":
                 if high_p >= tp_55_price:
                     hit_55_zone = True
@@ -967,6 +1019,11 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                         trailed = peak_p - risk_dist * 1.2
                         if trailed > active_sl:
                             active_sl = trailed
+                elif is_htf_btc_be and eval_tf == "1h":
+                    # Strictly causal: BE activates for subsequent bars only after this 1H bar closes >= +1.0R
+                    if not reached_be_zone and close_p is not None and htf_sl_dist > 0 and close_p >= (entry + htf_sl_dist):
+                        reached_be_zone = True
+                        active_sl = entry
                 elif use_be and be_trigger_price is not None and not reached_be_zone and high_p >= be_trigger_price:
                     reached_be_zone = True
                     active_sl = be_sl_price
@@ -995,15 +1052,29 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                         trailed = peak_p + risk_dist * 1.2
                         if trailed < active_sl:
                             active_sl = trailed
+                elif is_htf_btc_be and eval_tf == "1h":
+                    # Strictly causal: BE activates for subsequent bars only after this 1H bar closes >= +1.0R
+                    if not reached_be_zone and close_p is not None and htf_sl_dist > 0 and close_p <= (entry - htf_sl_dist):
+                        reached_be_zone = True
+                        active_sl = entry
                 elif use_be and be_trigger_price is not None and not reached_be_zone and low_p <= be_trigger_price:
                     reached_be_zone = True
                     active_sl = be_sl_price
 
-            if active_sl != _prev_active_sl:
+            if active_sl != _prev_active_sl and not sl_moved_at:
+                sl_moved_at = b_time
+            elif active_sl != _prev_active_sl and eval_tf == "1h":
+                sl_moved_at = b_time
+            elif active_sl != _prev_active_sl and not is_htf_btc_be:
                 sl_moved_at = b_time
 
         # Check live forming bar for immediate SL/TP hit without advancing last_bar_time
         if outcome is None and forming_bar is not None:
+            if is_htf_btc_be and eval_tf != "1h" and not reached_be_zone and htf_btc_be_arm_ts is not None:
+                if pd.to_datetime(forming_bar["time"]) >= htf_btc_be_arm_ts:
+                    reached_be_zone = True
+                    active_sl = entry
+                    sl_moved_at = str(htf_btc_be_arm_ts)
             fh, fl, ft = float(forming_bar["high"]), float(forming_bar["low"]), str(forming_bar["time"])
             if side == "up":
                 if fl <= active_sl:
@@ -1074,7 +1145,15 @@ def check_and_feedback(notify_telegram: bool = True, override_token: str = "", o
                     _om_map = json.loads(_om_path.read_text(encoding='utf-8'))
                     _om_e = (_om_map.get(f'{row_mode}:{sym}') or _om_map.get(sym, {})) if isinstance(_om_map, dict) else {}
                     _oracle_shocks = list(_om_e.get('shocks', [])) + list(_om_e.get('gold_triggers', []))
-                record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'{row_mode or "std"} TF:{tf} {"Fixed3R" if is_crypto_boom else f"BE:{int(be_ratio*100)}%"} {pnl_pct:+.2f}%')
+                if is_crypto_boom:
+                    _be_tag = "Fixed3R"
+                elif is_htf_btc_be:
+                    _be_tag = "BE:1.0R(1H)"
+                elif is_htf_sniper:
+                    _be_tag = "Fixed2.5R"
+                else:
+                    _be_tag = f"BE:{int(be_ratio*100)}%"
+                record_trade_outcome(ref_id=ref_id, symbol=sym, side=side, status=outcome, pnl_usd=net_pnl_usd, macro_shocks=_oracle_shocks, note=f'{row_mode or "std"} TF:{tf} {_be_tag} {pnl_pct:+.2f}%')
             except Exception:
                 pass
             new_closed_count += 1
