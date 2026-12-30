@@ -45,7 +45,7 @@
     "stoploss_on_exchange_interval": 60
   },
   "order_time_in_force": {
-    "entry": "PO",
+    "entry": "GTC",
     "exit": "GTC"
   },
   "exchange": {
@@ -100,7 +100,6 @@
     "listen_port": 8080,
     "verbosity": "error",
     "enable_openapi": false,
-    "jwt_secret_key": "",
     "ws_token": "",
     "CORS_origins": [],
     "username": "",

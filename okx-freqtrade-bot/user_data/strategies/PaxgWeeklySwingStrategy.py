@@ -80,7 +80,7 @@ class PaxgWeeklySwingStrategy(IStrategy):
     timeframe = "4h"
     can_short = False
     process_only_new_candles = True
-    startup_candle_count = 100
+    startup_candle_count = 900
 
     # Take profit is governed dynamically in R-multiples by custom_exit (4.0R).
     minimal_roi = {"0": 100}
@@ -267,7 +267,7 @@ class PaxgWeeklySwingStrategy(IStrategy):
             is_short=trade.is_short,
             leverage=trade.leverage,
         )
-        return rel_stop if rel_stop > 0.0 else None
+        return rel_stop if rel_stop > 0.0 else 0.0001
 
     def custom_exit(
         self,
