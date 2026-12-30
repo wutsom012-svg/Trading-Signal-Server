@@ -1,1 +1,2 @@
 ref_id,record_id,timestamp,mode,interval,symbol,scenario,entry_price,target_price,stop_loss,confidence,rr,model_name,status,pnl_pct,closed_at,chart_path,pnl_usd,fee_usd,balance_after
+REF-HTF-1H-20261231_050014,HTF-1798668016,2026-12-31 05:00:16,htf_sniper,1h,BTCUSDT,DOWN,48871.77,46935.94,49646.1,0.83,2.5,gemini-4-helium,PENDING,0.0,-,charts/htf_sniper/1h/BTCUSDT/REF-HTF-1H-20261231_050014_BTCUSDT_DOWN.png,,,

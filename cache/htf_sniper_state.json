@@ -1,6 +1,8 @@
 {
-  "last_sent_ts": {},
+  "last_sent_ts": {
+    "BTCUSDT": 1798668018.334676
+  },
   "last_analyzed_bar": {
-    "BTCUSDT": "2026-12-26 01:00:00"
+    "BTCUSDT": "2026-12-31 04:00:00"
   }
 }
