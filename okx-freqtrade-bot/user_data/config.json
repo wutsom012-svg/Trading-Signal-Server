@@ -8,8 +8,8 @@
   "dry_run_wallet": 100,
   "stake_currency": "USDT",
   "stake_amount": "unlimited",
-  "max_open_trades": 2,
-  "tradable_balance_ratio": 0.90,
+  "max_open_trades": 1,
+  "tradable_balance_ratio": 0.9,
   "fiat_display_currency": "USD",
   "cancel_open_orders_on_exit": false,
   "force_entry_enable": false,
@@ -56,8 +56,7 @@
     "ccxt_config": {},
     "ccxt_async_config": {},
     "pair_whitelist": [
-      "PAXG/USDT",
-      "BTC/USDT"
+      "PAXG/USDT"
     ],
     "pair_blacklist": []
   },
@@ -89,9 +88,22 @@
       "show_candle": "off"
     },
     "keyboard": [
-      ["/status", "/status table", "/profit"],
-      ["/daily", "/stats", "/balance"],
-      ["/count", "/locks", "/stopentry", "/start"]
+      [
+        "/status",
+        "/status table",
+        "/profit"
+      ],
+      [
+        "/daily",
+        "/stats",
+        "/balance"
+      ],
+      [
+        "/count",
+        "/locks",
+        "/stopentry",
+        "/start"
+      ]
     ]
   },
   "api_server": {

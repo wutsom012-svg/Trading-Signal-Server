@@ -1,13 +1,14 @@
 # 🤖 OKX Auto-Trading Bot (Freqtrade All-in-One) — คู่มือติดตั้งและใช้งานจริง
 
 ระบบเทรดอัตโนมัติบน **OKX Spot** สร้างบน `freqtradeorg/freqtrade:stable` ครบจบในโฟลเดอร์เดียว:
-- **Engine 1 (`PaxgWeeklySwingStrategy`)**: 4H Long-Only Spot | กรองเทรนด์ 1D + 4H (`EMA20 > EMA50`, `ADX >= 18`) | SL = `max(1.0%, 2xATR14)` | TP = `4.0R` | Trail `+1.5R` ล็อกกำไร `+0.15R` และตามหลังจุดสูงสุด `1.4R`
-- **Engine 2 (`PaxgMaker5mStrategy`)**: 5m Maker Cashflow | กรองเทรนด์ 4H + 15m + 5m (`ADX >= 15`) เฉพาะวันจันทร์–ศุกร์ช่วง Prime-Time `14:00–02:00 น. (07:00–19:00 UTC)` | SL = `max(0.22%, 2xATR14)` | TP = `1.8R` | เลื่อน SL กันทุน (Break-Even) ที่ `+1.0R`
+- **Pair & Sizing**: เทรดเฉพาะ **`PAXG/USDT`** (`max_open_trades: 1`, `tradable_balance_ratio: 0.90` — ใช้ทุน 90% ต่อไม้ และกันเงินสดสำรอง 10%, ตัด `BTC/USDT` ออกตามผล Backtest)
+- **Engine 1 (`PaxgWeeklySwingStrategy` — ค่าเริ่มต้นสำหรับใช้งานจริง)**: 4H Long-Only Spot | กรองเทรนด์ 1D + 4H (`EMA20 > EMA50`, `ADX >= 18`) | SL = `max(1.0%, 2xATR14)` | TP = `4.0R` | Trail `+1.5R` ล็อกกำไร `+0.15R` และตามหลังจุดสูงสุด `1.4R`
+- **Engine 2 (`PaxgMaker5mStrategy` — Experimental / ปิดใช้งานชั่วคราวรอ Redesign)**: 5m Cashflow (ยังอยู่ในโค้ดเพื่อการวิจัย/Backtest เท่านั้น **ไม่แนะนำให้รันเงินจริง** จนกว่าจะปรับเงื่อนไข BE + Fee buffer ใหม่)
 - **Built-in Protections** (ฝังใน Strategy ตามมาตรฐาน Freqtrade 2024.10+):
   - `CooldownPeriod`: พัก 2 แท่งหลังปิดไม้
   - `StoplossGuard`: พัก 12 ชม. หากโดน SL ครบ 3 ครั้งใน 24 ชม.
   - `MaxDrawdown`: พัก 24 ชม. หากพอร์ตลดลง (Equity Drawdown) >= 8%
-- **Order Execution**: ซื้อด้วย **Post-Only Limit (`PO`)** เพื่อได้เรทค่าธรรมเนียม Maker (`0.04%`), ขาย Limit (`GTC`), และวาง **Stoploss บน Exchange จริง (`stoploss_on_exchange: true`)**
+- **Order Execution**: ซื้อและขายด้วย **Limit (`GTC`) แบบ Passive Bid (`price_side: "same"`, Top-of-Book)** เพื่อให้รองรับ **Freqtrade 2026.11 + OKX** อย่างสมบูรณ์ พร้อมวาง **Stoploss บน Exchange จริง (`stoploss_on_exchange: true`)**
 - **FreqUI Web Dashboard** (พอร์ต `8080`) + **Telegram Control** + **SQLite-to-CSV & Google Drive (`_LIVE_SYNC`) Exporter**
 
 ---
@@ -30,9 +31,9 @@ nano .env
 3. **`TELEGRAM_TOKEN` / `TELEGRAM_CHAT_ID`**:
    - สร้างบอทจาก `@BotFather` ด้วย `/newbot` เพื่อรับ `TELEGRAM_TOKEN`
    - ทัก `@userinfobot` เพื่อดู `TELEGRAM_CHAT_ID` ของคุณ (แล้วอย่าลืมกดปุ่ม **Start** ในห้องบอทตัวเอง)
-4. **`ACTIVE_STRATEGY`**: เลือกว่าจะรันตัวไหน:
-   - `PaxgWeeklySwingStrategy` (Engine 1 — 4H สวิงรายสัปดาห์)
-   - `PaxgMaker5mStrategy` (Engine 2 — 5m ทำกระแสเงินสดช่วง Lon/NY)
+4. **`ACTIVE_STRATEGY`**: ค่าเริ่มต้นคือ `PaxgWeeklySwingStrategy`
+   - `PaxgWeeklySwingStrategy` (**ค่าเริ่มต้นสำหรับใช้งานจริง** — 4H สวิงรายสัปดาห์ เฉพาะ `PAXG/USDT`)
+   - `PaxgMaker5mStrategy` (*Experimental / ปิดใช้งานชั่วคราวรอ Redesign — ไม่แนะนำให้เปิดใช้งานจริง*)
 5. **`OKX_API_KEY` / `OKX_API_SECRET` / `OKX_API_PASSPHRASE`**: เว้นว่างไว้ก่อนได้ในช่วง Dry-Run
 6. **`GAS_SYNC_WEBHOOK_URL`** (ไม่บังคับ): ใส่ URL ของ Google Apps Script Web App หากต้องการซิงก์ `trade_ledger.csv` และ `LIVE_BOT_STATUS.txt` เข้า Google Drive `_LIVE_SYNC` อัตโนมัติทุก 30 นาที
 
