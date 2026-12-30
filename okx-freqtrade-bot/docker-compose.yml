@@ -1,0 +1,29 @@
+services:
+  freqtrade:
+    image: freqtradeorg/freqtrade:stable
+    container_name: okx-freqtrade-bot
+    restart: unless-stopped
+    volumes:
+      - "./user_data:/freqtrade/user_data"
+      - "./exports:/freqtrade/exports"
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: "Asia/Bangkok"
+      # Secrets injected into Freqtrade at runtime (keeps user_data/config.json secret-free)
+      FREQTRADE__EXCHANGE__API_KEY: "${OKX_API_KEY:-}"
+      FREQTRADE__EXCHANGE__SECRET: "${OKX_API_SECRET:-}"
+      FREQTRADE__EXCHANGE__PASSWORD: "${OKX_API_PASSPHRASE:-}"
+      FREQTRADE__TELEGRAM__ENABLED: "${TELEGRAM_ENABLED:-true}"
+      FREQTRADE__TELEGRAM__TOKEN: "${TELEGRAM_TOKEN:-}"
+      FREQTRADE__TELEGRAM__CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      FREQTRADE__API_SERVER__USERNAME: "${FREQUI_USER:-freqtrader}"
+      FREQTRADE__API_SERVER__PASSWORD: "${FREQUI_PASS:-change_me_strong_password}"
+      FREQTRADE__API_SERVER__JWT_SECRET_KEY: "${JWT_SECRET_KEY:-change_me_32_char_random_jwt_secret_key}"
+      FREQTRADE__API_SERVER__WS_TOKEN: "${WS_TOKEN:-change_me_32_char_random_ws_token}"
+    command: >
+      trade
+      --logfile /freqtrade/user_data/logs/freqtrade.log
+      --db-url sqlite:////freqtrade/user_data/${DB_FILENAME:-tradesv3.dryrun.sqlite}
+      --config /freqtrade/user_data/config.json
+      --strategy ${ACTIVE_STRATEGY:-PaxgWeeklySwingStrategy}

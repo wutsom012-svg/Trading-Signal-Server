@@ -1,0 +1,24 @@
+# Secrets & local environment
+.env
+
+# Freqtrade runtime databases & logs
+user_data/tradesv3*.sqlite
+user_data/tradesv3*.sqlite-journal
+user_data/tradesv3*.sqlite-wal
+user_data/tradesv3*.sqlite-shm
+user_data/logs/*.log*
+
+# Historical candle data & backtest/plot artifacts
+user_data/data/
+user_data/backtest_results/
+user_data/hyperopt_results/
+user_data/plot/
+
+# Exported runtime trade ledgers & status snapshots
+exports/*.csv
+exports/*.txt
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
