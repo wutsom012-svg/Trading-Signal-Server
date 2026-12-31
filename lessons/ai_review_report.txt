@@ -1,5 +1,40 @@
-=== CODE FREEZE CLEAN START (2026-12-24 11:13:47 TH) ===
-Portfolio Balance: $100.00 | Closed Trades: 0 (0W / 0L)
-Active 24/7: XAUUSD 15m Mode A (GC=F) + Macro Boom (News DB)
-Active Live Radar V2.3: PAXG 5m Maker (+8.41R) + BTC 1H Pullback (+6.57R)
-Disabled: BTC 15m Squeeze V3.2 (-8.76R)
+============================================================
+TRADING BOT V2 AI REVIEW REPORT (Updated: 2026-12-31 08:15:46 TH)
+============================================================
+Total Closed Trades : 1 (WIN: 0 | LOSS: 1 | BE: 0 | TO: 0 | Win Rate: 0.0%)
+Paper Portfolio     : $100.00 -> $97.87 (-2.13$ / -2.13%)
+Total Fees Paid     : -$0.13
+QuantStats Metrics  : Profit Factor 0.0 | Payoff 0.0 | MaxDD 2.13% | Half-Kelly 0.0%
+Breakeven Audit     : 0 LOSS trade(s) reached >=55% TP before reversing
+Equity Curve (Cum R): -1.06R (1 trades) | https://quickchart.io/chart?c=%7B%22type%22%3A%22line%22%2C%22data%22%3A%7B%22labels%22%3A%5B%2212-31%22%5D%2C%22datasets%22%3A%5B%7B%22label%22%3A%22Cum%20R%22%2C%22data%22%3A%5B-1.06%5D%2C%22fill%22%3Atrue%2C%22borderColor%22%3A%22%23dc2626%22%2C%22backgroundColor%22%3A%22rgba%28220%2C38%2C38%2C0.12%29%22%2C%22borderWidth%22%3A2%2C%22pointRadius%22%3A2%2C%22tension%22%3A0.15%7D%5D%7D%2C%22options%22%3A%7B%22plugins%22%3A%7B%22title%22%3A%7B%22display%22%3Atrue%2C%22text%22%3A%22Equity%20Curve%20%28-1.06R%20%7C%201%20trades%29%22%7D%2C%22legend%22%3A%7B%22display%22%3Afalse%7D%7D%2C%22scales%22%3A%7B%22y%22%3A%7B%22title%22%3A%7B%22display%22%3Atrue%2C%22text%22%3A%22Cumulative%20R%22%7D%7D%7D%7D%7D
+
+--- PERFORMANCE BY SYMBOL & TIMEFRAME ---
+  BTCUSDT  (1h ): 0W / 1L (WR: 0.0%) | Net: -2.13$ | Fee: -$0.13
+
+--- PERFORMANCE BY SIDE ---
+  UP  : 0W / 0L (WR: 0.0%) | Net PnL: +0.00$
+  DOWN: 0W / 1L (WR: 0.0%) | Net PnL: -2.13$
+
+--- PERFORMANCE BY MODE (แยกขาหลัก vs VIP Boom) ---
+  htf_sniper  : 0W / 1L / 0BE / 0TO (WR: 0.0%) | Net PnL: -2.13$
+
+--- DUCKDB HOURLY LEAKAGE (TH TIME) ---
+  (No recurring bleeding hours detected yet)
+
+--- VETO-FIRST SHADOW AUDIT (Blocked: 0 | Approved Live: 1) ---
+  (No vetoed signals recorded yet)
+
+--- WIN STRENGTHS / PATTERNS TO REPEAT (Recorded: 0) ---
+  (No WIN cases recorded yet)
+
+--- LOSS WEAKNESSES / MISTAKES TO FIX (Recorded: 1) ---
+  - [1x] DOWN above EMA20 (counter-trend)
+  - [1x] stopped out rapidly in 10m
+  Recent 10 LOSS Cases:
+    • REF-HTF-1H-20261231_050014 | BTCUSDT 1h DOWN | -1.58% (-2.13$) | SL:1.58% | 10m | DOWN above EMA20 (counter-trend); stopped out rapidly in 10m
+
+============================================================
+PROMPT FOR GEMINI:
+ช่วยวิเคราะห์รายงาน V2 ด้านบน (QuantStats, DuckDB ชั่วโมงเลือดไหล, Shadow Veto Audit, และ Breakeven Audit)
+แล้วเสนอวิธีปรับปรุง helper/risk_guard.py, instructions.txt และค่าใน .yml ให้ Profit Factor > 1.5 และ MaxDD ต่ำลง
+============================================================

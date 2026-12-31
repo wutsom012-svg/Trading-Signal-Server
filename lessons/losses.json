@@ -1,1 +1,25 @@
-[]
+[
+  {
+    "ref_id": "REF-HTF-1H-20261231_050014",
+    "outcome": "LOSS",
+    "closed_at": "2026-12-31 05:11:00",
+    "mode": "htf_sniper",
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "side": "down",
+    "entry": 48871.77,
+    "tp": 46935.94,
+    "sl": 49646.1,
+    "pnl_pct": -1.58,
+    "pnl_usd": -2.13,
+    "tp_dist_pct": 3.96,
+    "sl_dist_pct": 1.58,
+    "rr": 2.51,
+    "duration_mins": 10,
+    "trend_tag": "above_ema20",
+    "rsi_at_entry": 62.2,
+    "rsi_zone": "neutral",
+    "be_would_save": false,
+    "lesson": "DOWN above EMA20 (counter-trend); stopped out rapidly in 10m"
+  }
+]
